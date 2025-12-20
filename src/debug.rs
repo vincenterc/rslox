@@ -10,7 +10,12 @@ pub(crate) fn disassemble_chunk(chunk: &Chunk, name: &str) {
 }
 
 fn disassemble_instruction(chunk: &Chunk, offset: usize) -> usize {
-    print!("{offset:4} ");
+    print!("{offset:04} ");
+    if offset > 0 && chunk.lines[offset] == chunk.lines[offset - 1] {
+        print!("   | ");
+    } else {
+        print!("{:4} ", chunk.lines[offset])
+    }
 
     let instruction = chunk.code[offset];
     match OpCode::try_from(instruction) {

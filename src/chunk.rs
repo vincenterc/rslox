@@ -11,6 +11,7 @@ pub(crate) enum OpCode {
 
 pub(crate) struct Chunk {
     pub(crate) code: Vec<u8>,
+    pub(crate) lines: Vec<i32>,
     pub(crate) constants: ValueArray,
 }
 
@@ -18,12 +19,14 @@ impl Chunk {
     pub(crate) fn new() -> Self {
         Self {
             code: Vec::new(),
+            lines: Vec::new(),
             constants: ValueArray::new(),
         }
     }
 
-    pub(crate) fn write(&mut self, byte: u8) {
+    pub(crate) fn write(&mut self, byte: u8, line: i32) {
         self.code.push(byte);
+        self.lines.push(line);
     }
 
     pub(crate) fn add_constant(&mut self, value: Value) -> usize {

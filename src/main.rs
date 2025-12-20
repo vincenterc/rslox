@@ -13,10 +13,10 @@ fn main() {
 
     let constant = chunk.add_constant(1.2);
     assert!(constant <= u8::MAX as usize); // TODO
-    chunk.write(OpCode::Constants.into());
-    chunk.write(constant as u8);
+    chunk.write(OpCode::Constants.into(), 123);
+    chunk.write(constant as u8, 123);
 
-    chunk.write(OpCode::Return.into());
+    chunk.write(OpCode::Return.into(), 123);
 
     disassemble_chunk(&chunk, "test chunk");
 }
