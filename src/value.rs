@@ -1,15 +1,15 @@
-pub type Value = f64;
+pub(crate) type Value = f64;
 
-pub struct ValueArray {
-    pub values: Vec<Value>,
+pub(crate) struct ValueArray {
+    pub(crate) values: Vec<Value>,
 }
 
 impl ValueArray {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self { values: Vec::new() }
     }
-    
-    pub fn write(&mut self, value: Value) {
+
+    pub(crate) fn write(&mut self, value: Value) {
         self.values.push(value);
     }
 }
