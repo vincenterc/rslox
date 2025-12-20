@@ -10,16 +10,26 @@ pub fn disassemble_chunk(chunk: &Chunk, name: &str) {
 }
 
 fn disassemble_instruction(chunk: &Chunk, offset: usize) -> usize {
-    print!("{offset:04} ");
+    print!("{offset:4} ");
 
     let instruction = chunk.code[offset];
     match OpCode::try_from(instruction) {
+        Ok(OpCode::Constants) => constant_instruction("OP_CONSTANT", chunk, offset),
         Ok(OpCode::Return) => simple_instruction("OP_RETURN", offset),
         Err(_) => {
             println!("Unknown opcode {instruction}");
             offset + 1
         }
     }
+}
+
+fn constant_instruction(name: &str, chunk: &Chunk, offset: usize) -> usize {
+    let constant = chunk.code[offset + 1] as usize;
+    println!(
+        "{:<16} {:4} '{}'",
+        name, constant, chunk.constants.values[constant]
+    );
+    offset + 2
 }
 
 fn simple_instruction(name: &str, offset: usize) -> usize {
