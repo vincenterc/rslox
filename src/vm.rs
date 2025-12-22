@@ -4,9 +4,12 @@ use crate::{
     value::Value,
 };
 
+const STACK_MAX: usize = 256;
+
 pub(crate) struct VM {
     pub(crate) chunk: Option<Chunk>,
     pub(crate) ip: usize,
+    pub(crate) stack: Vec<Value>,
 }
 
 pub(crate) enum InterpretResult {
@@ -17,7 +20,19 @@ pub(crate) enum InterpretResult {
 
 impl VM {
     pub(crate) fn new() -> Self {
-        Self { chunk: None, ip: 0 }
+        Self {
+            chunk: None,
+            ip: 0,
+            stack: Vec::with_capacity(STACK_MAX),
+        }
+    }
+
+    fn push(&mut self, value: Value) {
+        self.stack.push(value);
+    }
+
+    fn pop(&mut self) -> Value {
+        self.stack.pop().expect("Stack underflow!")
     }
 
     fn run(&mut self) -> InterpretResult {
@@ -28,14 +43,14 @@ impl VM {
             match OpCode::try_from(instruction) {
                 Ok(OpCode::Constants) => {
                     let constant = self.read_constant();
-                    println!("{constant}");
-                    return InterpretResult::Ok;
+                    self.push(constant);
                 }
                 Ok(OpCode::Return) => {
+                    println!("{}", self.pop());
                     return InterpretResult::Ok;
                 }
                 Err(_) => {
-                    return InterpretResult::RuntimeError;
+                    todo!()
                 }
             }
         }
