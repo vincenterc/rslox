@@ -1,4 +1,5 @@
 use crate::chunk::{Chunk, OpCode};
+use crate::vm::VM;
 
 pub(crate) fn disassemble_chunk(chunk: &Chunk, name: &str) {
     println!("== {name} ==");
@@ -41,3 +42,11 @@ fn simple_instruction(name: &str, offset: usize) -> usize {
     println!("{name}");
     offset + 1
 }
+
+#[cfg(debug_assertions)]
+pub(crate) fn debug_trace_execution(vm: &VM) {
+    disassemble_instruction(vm.get_chunk(), vm.ip);
+}
+
+#[cfg(not(debug_assertions))]
+pub(crate) fn debug_trace_execution(_vm: &VM) {}

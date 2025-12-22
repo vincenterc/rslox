@@ -3,12 +3,17 @@ use std::env;
 mod chunk;
 mod debug;
 mod value;
+mod vm;
 
 use crate::chunk::{Chunk, OpCode};
 use crate::debug::disassemble_chunk;
+use crate::vm::VM;
 
 fn main() {
     let _args: Vec<String> = env::args().collect();
+
+    let mut vm = VM::new();
+
     let mut chunk = Chunk::new();
 
     let constant = chunk.add_constant(1.2);
@@ -19,4 +24,5 @@ fn main() {
     chunk.write(OpCode::Return.into(), 123);
 
     disassemble_chunk(&chunk, "test chunk");
+    vm.interpret(chunk);
 }
