@@ -45,6 +45,14 @@ impl VM {
                     let constant = self.read_constant();
                     self.push(constant);
                 }
+                Ok(OpCode::Add) => self.binary_op(|a, b| a + b),
+                Ok(OpCode::Subtract) => self.binary_op(|a, b| a - b),
+                Ok(OpCode::Multiply) => self.binary_op(|a, b| a * b),
+                Ok(OpCode::Divide) => self.binary_op(|a, b| a / b),
+                Ok(OpCode::Negate) => {
+                    let value = self.pop();
+                    self.push(-value);
+                }
                 Ok(OpCode::Return) => {
                     println!("{}", self.pop());
                     return InterpretResult::Ok;
@@ -71,6 +79,15 @@ impl VM {
     fn read_constant(&mut self) -> Value {
         let index = self.read_byte() as usize;
         self.get_chunk().constants.values[index]
+    }
+
+    fn binary_op<F>(&mut self, op: F)
+    where
+        F: Fn(Value, Value) -> Value,
+    {
+        let b = self.pop();
+        let a = self.pop();
+        self.push(op(a, b));
     }
 
     pub(crate) fn get_chunk(&self) -> &Chunk {

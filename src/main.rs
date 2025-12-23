@@ -16,10 +16,23 @@ fn main() {
 
     let mut chunk = Chunk::new();
 
-    let constant = chunk.add_constant(1.2);
+    let mut constant = chunk.add_constant(1.2);
     assert!(constant <= u8::MAX as usize); // TODO
     chunk.write(OpCode::Constants.into(), 123);
     chunk.write(constant as u8, 123);
+
+    constant = chunk.add_constant(3.4);
+    chunk.write(OpCode::Constants.into(), 123);
+    chunk.write(constant as u8, 123);
+
+    chunk.write(OpCode::Add.into(), 123);
+
+    constant = chunk.add_constant(5.6);
+    chunk.write(OpCode::Constants.into(), 123);
+    chunk.write(constant as u8, 123);
+
+    chunk.write(OpCode::Divide.into(), 123);
+    chunk.write(OpCode::Negate.into(), 123);
 
     chunk.write(OpCode::Return.into(), 123);
 

@@ -6,6 +6,11 @@ use crate::value::{Value, ValueArray};
 #[derive(IntoPrimitive, TryFromPrimitive)]
 pub(crate) enum OpCode {
     Constants,
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    Negate,
     Return,
 }
 
