@@ -1,41 +1,77 @@
-use std::env;
+use std::io::{self, Write};
+use std::process;
+use std::{env, fs};
 
 mod chunk;
+mod compiler;
 mod debug;
+mod scanner;
 mod value;
 mod vm;
 
-use crate::chunk::{Chunk, OpCode};
-use crate::debug::disassemble_chunk;
-use crate::vm::VM;
+use crate::vm::{InterpretResult, VM};
+
+fn repl(mut vm: VM) {
+    let mut line = String::new();
+
+    loop {
+        print!("> ");
+        io::stdout().flush().expect("Could not flush stdout.");
+
+        line.clear();
+        match io::stdin().read_line(&mut line) {
+            Ok(0) => {
+                println!();
+                break;
+            }
+            Ok(_) => {
+                vm.interpret(line.trim_end());
+            }
+            Err(error) => {
+                eprintln!("Could not read input: {}", error);
+            }
+        }
+    }
+}
+
+fn run_file(path: &str, mut vm: VM) {
+    let source = match fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(err) => {
+            match err.kind() {
+                io::ErrorKind::NotFound => {
+                    eprintln!("Could not find file \"{path}\".");
+                }
+                io::ErrorKind::PermissionDenied => {
+                    eprintln!("Permission denied to read file \"{path}\".")
+                }
+                _ => {
+                    eprintln!("Could not read file \"{path}\".");
+                }
+            }
+            process::exit(74);
+        }
+    };
+    let result = vm.interpret(&source);
+
+    match result {
+        InterpretResult::CompileError => process::exit(65),
+        InterpretResult::RuntimeError => process::exit(70),
+        InterpretResult::Ok => {}
+    }
+}
 
 fn main() {
-    let _args: Vec<String> = env::args().collect();
+    let args: Vec<String> = env::args().collect();
 
-    let mut vm = VM::new();
+    let vm = VM::new();
 
-    let mut chunk = Chunk::new();
-
-    let mut constant = chunk.add_constant(1.2);
-    assert!(constant <= u8::MAX as usize); // TODO
-    chunk.write(OpCode::Constants.into(), 123);
-    chunk.write(constant as u8, 123);
-
-    constant = chunk.add_constant(3.4);
-    chunk.write(OpCode::Constants.into(), 123);
-    chunk.write(constant as u8, 123);
-
-    chunk.write(OpCode::Add.into(), 123);
-
-    constant = chunk.add_constant(5.6);
-    chunk.write(OpCode::Constants.into(), 123);
-    chunk.write(constant as u8, 123);
-
-    chunk.write(OpCode::Divide.into(), 123);
-    chunk.write(OpCode::Negate.into(), 123);
-
-    chunk.write(OpCode::Return.into(), 123);
-
-    disassemble_chunk(&chunk, "test chunk");
-    vm.interpret(chunk);
+    match args.len() {
+        1 => repl(vm),
+        2 => run_file(&args[1], vm),
+        _ => {
+            println!("Usage: rslox [path]");
+            process::exit(64);
+        }
+    }
 }
