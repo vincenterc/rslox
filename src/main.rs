@@ -25,7 +25,7 @@ fn repl(mut vm: VM) {
                 break;
             }
             Ok(_) => {
-                vm.interpret(line.trim_end());
+                vm.interpret(&line);
             }
             Err(error) => {
                 eprintln!("Could not read input: {}", error);
