@@ -1,6 +1,6 @@
 use crate::{
     chunk::{Chunk, OpCode},
-    compiler::compile,
+    compiler::Parser,
     debug::debug_trace_execution,
     value::Value,
 };
@@ -66,8 +66,16 @@ impl VM {
     }
 
     pub(crate) fn interpret(&mut self, source: &str) -> InterpretResult {
-        compile(source);
-        InterpretResult::Ok
+        let chunk = Chunk::new();
+        let mut parser = Parser::new(source);
+
+        if !parser.compile(&chunk) {
+            return InterpretResult::CompileError;
+        }
+
+        self.chunk = Some(chunk);
+
+        self.run()
     }
 
     fn read_byte(&mut self) -> u8 {

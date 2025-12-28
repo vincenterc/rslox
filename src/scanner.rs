@@ -1,4 +1,4 @@
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum TokenType {
     // Single-character tokens.
     LeftParen,
@@ -47,10 +47,21 @@ pub(crate) enum TokenType {
     Eof,
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct Token<'a> {
     pub(crate) token_type: TokenType,
     pub(crate) lexeme: &'a str,
     pub(crate) line: usize,
+}
+
+impl<'a> Default for Token<'a> {
+    fn default() -> Self {
+        Self {
+            token_type: TokenType::Error,
+            lexeme: "",
+            line: 0,
+        }
+    }
 }
 
 pub(crate) struct Scanner<'a> {
