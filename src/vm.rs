@@ -66,10 +66,10 @@ impl VM {
     }
 
     pub(crate) fn interpret(&mut self, source: &str) -> InterpretResult {
-        let chunk = Chunk::new();
-        let mut parser = Parser::new(source);
+        let mut chunk = Chunk::new();
+        let mut parser = Parser::new(source, &mut chunk);
 
-        if !parser.compile(&chunk) {
+        if !parser.compile() {
             return InterpretResult::CompileError;
         }
 
