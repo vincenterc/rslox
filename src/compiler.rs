@@ -9,7 +9,7 @@ use crate::{
 enum Precedence {
     None,
     Assignment, // =
-    Or,         // or 
+    Or,         // or
     And,        // and
     Equality,   // == !=
     Comparison, // < > <= >=
@@ -132,7 +132,7 @@ impl<'a> Parser<'a> {
 
     fn emit_constant(&mut self, value: Value) {
         let constant = self.make_constant(value);
-        self.emit_bytes(OpCode::Constants.into(), constant);
+        self.emit_bytes(OpCode::Constant.into(), constant);
     }
 
     fn end_compiler(&mut self) {

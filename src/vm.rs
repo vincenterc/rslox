@@ -42,7 +42,7 @@ impl VM {
 
             let instruction = self.read_byte();
             match OpCode::try_from(instruction) {
-                Ok(OpCode::Constants) => {
+                Ok(OpCode::Constant) => {
                     let constant = self.read_constant();
                     self.push(constant);
                 }
