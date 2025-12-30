@@ -1,7 +1,39 @@
 use crate::{
     chunk::{Chunk, OpCode},
     scanner::{Scanner, Token, TokenType},
+    value::Value,
 };
+
+#[repr(u8)]
+#[derive(Debug, PartialEq, PartialOrd)]
+enum Precedence {
+    None,
+    Assignment, // =
+    Or,         // or 
+    And,        // and
+    Equality,   // == !=
+    Comparison, // < > <= >=
+    Term,       // + -
+    Factor,     // * /
+    Unary,      // ! -
+    Call,       // . ()
+    Primary,
+}
+
+impl Precedence {
+    fn next(self) -> Self {
+        let next = (self as u8 + 1).min(Self::Primary as u8);
+        unsafe { std::mem::transmute(next) }
+    }
+}
+
+type ParseFn<'a> = fn(&mut Parser<'a>);
+
+struct ParseRule<'a> {
+    prefix: Option<ParseFn<'a>>,
+    infix: Option<ParseFn<'a>>,
+    precedence: Precedence,
+}
 
 pub(crate) struct Parser<'a> {
     scanner: Scanner<'a>,
@@ -79,7 +111,7 @@ impl<'a> Parser<'a> {
         self.current_chunk().write(byte, line);
     }
 
-    fn emit_bytes(&mut self,byte1:u8, byte2:u8) {
+    fn emit_bytes(&mut self, byte1: u8, byte2: u8) {
         self.emit_byte(byte1);
         self.emit_byte(byte2);
     }
@@ -88,13 +120,291 @@ impl<'a> Parser<'a> {
         self.emit_byte(OpCode::Return.into());
     }
 
+    fn make_constant(&mut self, value: Value) -> u8 {
+        let constant = self.compiling_chunk.add_constant(value);
+        if constant > u8::MAX as usize {
+            self.error_at(false, "Too many constants in one chunk.");
+            return 0;
+        }
+
+        constant as u8
+    }
+
+    fn emit_constant(&mut self, value: Value) {
+        let constant = self.make_constant(value);
+        self.emit_bytes(OpCode::Constants.into(), constant);
+    }
+
     fn end_compiler(&mut self) {
         self.emit_return();
     }
 
+    fn binary(&mut self) {
+        let operator_type = self.previous.token_type;
+        let rule = Self::get_rule(operator_type);
+        self.parse_precedence(rule.precedence.next());
+
+        match operator_type {
+            TokenType::Plus => self.emit_byte(OpCode::Add.into()),
+            TokenType::Minus => self.emit_byte(OpCode::Subtract.into()),
+            TokenType::Star => self.emit_byte(OpCode::Multiply.into()),
+            TokenType::Slash => self.emit_byte(OpCode::Divide.into()),
+            _ => return, // Unreachable.
+        }
+    }
+
+    fn grouping(&mut self) {
+        self.expression();
+        self.consume(TokenType::RightParen, "Expect ')' after expression.");
+    }
+
+    fn number(&mut self) {
+        let value: Value = self.previous.lexeme.parse().unwrap();
+        self.emit_constant(value);
+    }
+
+    fn unary(&mut self) {
+        let operator_type = self.previous.token_type;
+
+        // Compile the operand.
+        self.parse_precedence(Precedence::Unary);
+
+        // Emit the operator instruction.
+        match operator_type {
+            TokenType::Minus => self.emit_byte(OpCode::Negate.into()),
+            _ => return, // Unreachable.
+        }
+    }
+
+    fn parse_precedence(&mut self, precedence: Precedence) {
+        self.advance();
+        let Some(prefix_rule) = Self::get_rule(self.previous.token_type).prefix else {
+            self.error_at(false, "Expect expression.");
+            return;
+        };
+
+        prefix_rule(self);
+
+        while precedence <= Self::get_rule(self.current.token_type).precedence {
+            self.advance();
+            if let Some(infix_rule) = Self::get_rule(self.previous.token_type).infix {
+                infix_rule(self);
+            }
+        }
+    }
+
+    fn get_rule(token_type: TokenType) -> ParseRule<'a> {
+        match token_type {
+            TokenType::LeftParen => ParseRule {
+                prefix: Some(Parser::grouping),
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::RightParen => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::LeftBrace => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::RightBrace => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::Comma => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::Dot => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::Minus => ParseRule {
+                prefix: Some(Parser::unary),
+                infix: Some(Parser::binary),
+                precedence: Precedence::Term,
+            },
+            TokenType::Plus => ParseRule {
+                prefix: None,
+                infix: Some(Parser::binary),
+                precedence: Precedence::Term,
+            },
+            TokenType::Semicolon => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::Slash => ParseRule {
+                prefix: None,
+                infix: Some(Parser::binary),
+                precedence: Precedence::Factor,
+            },
+            TokenType::Star => ParseRule {
+                prefix: None,
+                infix: Some(Parser::binary),
+                precedence: Precedence::Factor,
+            },
+            TokenType::Bang => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::BangEqual => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::Equal => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::EqualEqual => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::Greater => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::GreaterEqual => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::Less => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::LessEqual => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::Identifier => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::String => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::Number => ParseRule {
+                prefix: Some(Parser::number),
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::And => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::Class => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::Else => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::False => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::For => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::Fun => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::If => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::Nil => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::Or => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::Print => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::Return => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::Super => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::This => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::True => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::Var => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::While => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::Error => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::Eof => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+        }
+    }
+
+    fn expression(&mut self) {
+        self.parse_precedence(Precedence::Assignment);
+    }
+
     pub(crate) fn compile(&mut self) -> bool {
         self.advance();
-        // self.expression();
+        self.expression();
         self.consume(TokenType::Eof, "Expect end of expression.");
         self.end_compiler();
         !self.had_error

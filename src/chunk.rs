@@ -5,7 +5,7 @@ use crate::value::{Value, ValueArray};
 #[repr(u8)]
 #[derive(IntoPrimitive, TryFromPrimitive)]
 pub(crate) enum OpCode {
-    Constants,
+    Constants, // TODO rename to constant
     Add,
     Subtract,
     Multiply,
