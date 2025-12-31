@@ -1,7 +1,7 @@
 use crate::{
     chunk::{Chunk, OpCode},
     compiler::Parser,
-    debug::debug_trace_execution,
+    debug::trace_execution,
     value::Value,
 };
 
@@ -38,7 +38,7 @@ impl VM {
 
     fn run(&mut self) -> InterpretResult {
         loop {
-            debug_trace_execution(self);
+            trace_execution(self);
 
             let instruction = self.read_byte();
             match OpCode::try_from(instruction) {

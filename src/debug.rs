@@ -48,8 +48,8 @@ fn simple_instruction(name: &str, offset: usize) -> usize {
     offset + 1
 }
 
-#[cfg(debug_assertions)]
-pub(crate) fn debug_trace_execution(vm: &VM) {
+#[cfg(feature = "debug_trace_execution")]
+pub(crate) fn trace_execution(vm: &VM) {
     print!("          ");
     for slot in &vm.stack {
         print!("[ {slot} ]");
@@ -58,5 +58,6 @@ pub(crate) fn debug_trace_execution(vm: &VM) {
     disassemble_instruction(vm.get_chunk(), vm.ip);
 }
 
-#[cfg(not(debug_assertions))]
-pub(crate) fn debug_trace_execution(_vm: &VM) {}
+#[cfg(not(feature = "debug_trace_execution"))]
+#[inline(always)]
+pub(crate) fn trace_execution(_vm: &VM) {}

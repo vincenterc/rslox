@@ -5,3 +5,7 @@ edition = "2024"
 
 [dependencies]
 num_enum = "0.7.5"
+
+[features]
+default = []
+debug_trace_execution = []
