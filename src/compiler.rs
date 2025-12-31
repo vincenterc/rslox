@@ -1,5 +1,6 @@
 use crate::{
     chunk::{Chunk, OpCode},
+    debug::print_code,
     scanner::{Scanner, Token, TokenType},
     value::Value,
 };
@@ -37,10 +38,10 @@ struct ParseRule<'a> {
 
 pub(crate) struct Parser<'a> {
     scanner: Scanner<'a>,
-    compiling_chunk: &'a mut Chunk,
+    pub(crate) compiling_chunk: &'a mut Chunk,
     current: Token<'a>,
     previous: Token<'a>,
-    had_error: bool,
+    pub(crate) had_error: bool,
     panic_mode: bool,
 }
 
@@ -137,6 +138,7 @@ impl<'a> Parser<'a> {
 
     fn end_compiler(&mut self) {
         self.emit_return();
+        print_code(self);
     }
 
     fn binary(&mut self) {

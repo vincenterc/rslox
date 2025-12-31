@@ -1,4 +1,5 @@
 use crate::chunk::{Chunk, OpCode};
+use crate::compiler::Parser;
 use crate::vm::VM;
 
 pub(crate) fn disassemble_chunk(chunk: &Chunk, name: &str) {
@@ -61,3 +62,14 @@ pub(crate) fn trace_execution(vm: &VM) {
 #[cfg(not(feature = "debug_trace_execution"))]
 #[inline(always)]
 pub(crate) fn trace_execution(_vm: &VM) {}
+
+#[cfg(feature = "debug_print_code")]
+pub(crate) fn print_code(parser: &Parser) {
+    if !parser.had_error {
+        disassemble_chunk(parser.compiling_chunk, "code");
+    }
+}
+
+#[cfg(not(feature = "debug_print_code"))]
+#[inline(always)]
+pub(crate) fn print_code(_parser: &Parser) {}
