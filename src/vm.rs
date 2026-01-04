@@ -1,3 +1,5 @@
+use std::fmt::Arguments;
+
 use crate::{
     chunk::{Chunk, OpCode},
     compiler::Parser,
@@ -28,12 +30,32 @@ impl VM {
         }
     }
 
+    fn reset_stack(&mut self) {
+        self.stack.clear();
+    }
+
+    fn runtime_error(&mut self, message: Arguments) {
+        eprintln!("{}", message);
+
+        if let Some(chunk) = &self.chunk {
+            let instruction = self.ip - 1;
+            let line = chunk.lines[instruction];
+            eprintln!("[line {}] in script", line);
+        }
+
+        self.reset_stack();
+    }
+
     fn push(&mut self, value: Value) {
         self.stack.push(value);
     }
 
     fn pop(&mut self) -> Value {
         self.stack.pop().expect("Stack underflow!")
+    }
+
+    fn peek(&self, distance: usize) -> &Value {
+        &self.stack[self.stack.len() - 1 - distance]
     }
 
     fn run(&mut self) -> InterpretResult {
@@ -46,13 +68,33 @@ impl VM {
                     let constant = self.read_constant();
                     self.push(constant);
                 }
-                Ok(OpCode::Add) => self.binary_op(|a, b| a + b),
-                Ok(OpCode::Subtract) => self.binary_op(|a, b| a - b),
-                Ok(OpCode::Multiply) => self.binary_op(|a, b| a * b),
-                Ok(OpCode::Divide) => self.binary_op(|a, b| a / b),
+                Ok(OpCode::Add) => {
+                    if !self.binary_op(|a, b| Value::Number(a + b)) {
+                        return InterpretResult::RuntimeError;
+                    }
+                }
+                Ok(OpCode::Subtract) => {
+                    if !self.binary_op(|a, b| Value::Number(a - b)) {
+                        return InterpretResult::RuntimeError;
+                    }
+                }
+                Ok(OpCode::Multiply) => {
+                    if !self.binary_op(|a, b| Value::Number(a * b)) {
+                        return InterpretResult::RuntimeError;
+                    }
+                }
+                Ok(OpCode::Divide) => {
+                    if !self.binary_op(|a, b| Value::Number(a / b)) {
+                        return InterpretResult::RuntimeError;
+                    }
+                }
                 Ok(OpCode::Negate) => {
-                    let value = self.pop();
-                    self.push(-value);
+                    if !self.peek(0).is_number() {
+                        self.runtime_error(format_args!("Operand must be a number."));
+                        return InterpretResult::RuntimeError;
+                    }
+                    let value = self.pop().as_number();
+                    self.push(Value::Number(-value));
                 }
                 Ok(OpCode::Return) => {
                     println!("{}", self.pop());
@@ -89,13 +131,18 @@ impl VM {
         self.get_chunk().constants.values[index]
     }
 
-    fn binary_op<F>(&mut self, op: F)
+    fn binary_op<F>(&mut self, op: F) -> bool
     where
-        F: Fn(Value, Value) -> Value,
+        F: Fn(f64, f64) -> Value,
     {
-        let b = self.pop();
-        let a = self.pop();
+        if !self.peek(0).is_number() || !self.peek(1).is_number() {
+            self.runtime_error(format_args!("Operands must be numbers."));
+            return false;
+        }
+        let b = self.pop().as_number();
+        let a = self.pop().as_number();
         self.push(op(a, b));
+        return true;
     }
 
     pub(crate) fn get_chunk(&self) -> &Chunk {

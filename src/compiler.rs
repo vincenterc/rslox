@@ -161,8 +161,8 @@ impl<'a> Parser<'a> {
     }
 
     fn number(&mut self) {
-        let value: Value = self.previous.lexeme.parse().unwrap();
-        self.emit_constant(value);
+        let value: f64 = self.previous.lexeme.parse().unwrap();
+        self.emit_constant(Value::Number(value));
     }
 
     fn unary(&mut self) {
