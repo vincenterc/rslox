@@ -147,11 +147,26 @@ impl<'a> Parser<'a> {
         self.parse_precedence(rule.precedence.next());
 
         match operator_type {
+            TokenType::BangEqual => self.emit_bytes(OpCode::Equal.into(), OpCode::Not.into()),
+            TokenType::EqualEqual => self.emit_byte(OpCode::Equal.into()),
+            TokenType::Greater => self.emit_byte(OpCode::Greater.into()),
+            TokenType::GreaterEqual => self.emit_bytes(OpCode::Less.into(), OpCode::Not.into()),
+            TokenType::Less => self.emit_byte(OpCode::Less.into()),
+            TokenType::LessEqual => self.emit_bytes(OpCode::Greater.into(), OpCode::Not.into()),
             TokenType::Plus => self.emit_byte(OpCode::Add.into()),
             TokenType::Minus => self.emit_byte(OpCode::Subtract.into()),
             TokenType::Star => self.emit_byte(OpCode::Multiply.into()),
             TokenType::Slash => self.emit_byte(OpCode::Divide.into()),
             _ => return, // Unreachable.
+        }
+    }
+
+    fn literal(&mut self) {
+        match self.previous.token_type {
+            TokenType::False => self.emit_byte(OpCode::False.into()),
+            TokenType::Nil => self.emit_byte(OpCode::Nil.into()),
+            TokenType::True => self.emit_byte(OpCode::True.into()),
+            _ => return, // // Unreachable.
         }
     }
 
@@ -173,6 +188,7 @@ impl<'a> Parser<'a> {
 
         // Emit the operator instruction.
         match operator_type {
+            TokenType::Bang => self.emit_byte(OpCode::Not.into()),
             TokenType::Minus => self.emit_byte(OpCode::Negate.into()),
             _ => return, // Unreachable.
         }
@@ -253,14 +269,14 @@ impl<'a> Parser<'a> {
                 precedence: Precedence::Factor,
             },
             TokenType::Bang => ParseRule {
-                prefix: None,
+                prefix: Some(Parser::unary),
                 infix: None,
                 precedence: Precedence::None,
             },
             TokenType::BangEqual => ParseRule {
                 prefix: None,
-                infix: None,
-                precedence: Precedence::None,
+                infix: Some(Parser::binary),
+                precedence: Precedence::Equality,
             },
             TokenType::Equal => ParseRule {
                 prefix: None,
@@ -269,28 +285,28 @@ impl<'a> Parser<'a> {
             },
             TokenType::EqualEqual => ParseRule {
                 prefix: None,
-                infix: None,
-                precedence: Precedence::None,
+                infix: Some(Parser::binary),
+                precedence: Precedence::Equality,
             },
             TokenType::Greater => ParseRule {
                 prefix: None,
-                infix: None,
-                precedence: Precedence::None,
+                infix: Some(Parser::binary),
+                precedence: Precedence::Comparison,
             },
             TokenType::GreaterEqual => ParseRule {
                 prefix: None,
-                infix: None,
-                precedence: Precedence::None,
+                infix: Some(Parser::binary),
+                precedence: Precedence::Comparison,
             },
             TokenType::Less => ParseRule {
                 prefix: None,
-                infix: None,
-                precedence: Precedence::None,
+                infix: Some(Parser::binary),
+                precedence: Precedence::Comparison,
             },
             TokenType::LessEqual => ParseRule {
                 prefix: None,
-                infix: None,
-                precedence: Precedence::None,
+                infix: Some(Parser::binary),
+                precedence: Precedence::Comparison,
             },
             TokenType::Identifier => ParseRule {
                 prefix: None,
@@ -323,7 +339,7 @@ impl<'a> Parser<'a> {
                 precedence: Precedence::None,
             },
             TokenType::False => ParseRule {
-                prefix: None,
+                prefix: Some(Parser::literal),
                 infix: None,
                 precedence: Precedence::None,
             },
@@ -343,7 +359,7 @@ impl<'a> Parser<'a> {
                 precedence: Precedence::None,
             },
             TokenType::Nil => ParseRule {
-                prefix: None,
+                prefix: Some(Parser::literal),
                 infix: None,
                 precedence: Precedence::None,
             },
@@ -373,7 +389,7 @@ impl<'a> Parser<'a> {
                 precedence: Precedence::None,
             },
             TokenType::True => ParseRule {
-                prefix: None,
+                prefix: Some(Parser::literal),
                 infix: None,
                 precedence: Precedence::None,
             },

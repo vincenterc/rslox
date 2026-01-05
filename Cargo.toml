@@ -7,6 +7,6 @@ edition = "2024"
 num_enum = "0.7.5"
 
 [features]
-default = ["debug_print_code"]
-debug_trace_execution = []
+default = ["debug_print_code", "debug_trace_execution"]
 debug_print_code = []
+debug_trace_execution = []

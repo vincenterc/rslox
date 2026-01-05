@@ -58,6 +58,10 @@ impl VM {
         &self.stack[self.stack.len() - 1 - distance]
     }
 
+    fn is_falsey(value: Value) -> bool {
+        return value.is_nil() || (value.is_bool() && !value.as_bool());
+    }
+
     fn run(&mut self) -> InterpretResult {
         loop {
             trace_execution(self);
@@ -67,6 +71,24 @@ impl VM {
                 Ok(OpCode::Constant) => {
                     let constant = self.read_constant();
                     self.push(constant);
+                }
+                Ok(OpCode::Nil) => self.push(Value::Nil),
+                Ok(OpCode::True) => self.push(Value::Bool(true)),
+                Ok(OpCode::False) => self.push(Value::Bool(false)),
+                Ok(OpCode::Equal) => {
+                    let b = self.pop();
+                    let a = self.pop();
+                    self.push(Value::Bool(a == b));
+                }
+                Ok(OpCode::Greater) => {
+                    if !self.binary_op(|a, b| Value::Bool(a > b)) {
+                        return InterpretResult::RuntimeError;
+                    }
+                }
+                Ok(OpCode::Less) => {
+                    if !self.binary_op(|a, b| Value::Bool(a < b)) {
+                        return InterpretResult::RuntimeError;
+                    }
                 }
                 Ok(OpCode::Add) => {
                     if !self.binary_op(|a, b| Value::Number(a + b)) {
@@ -87,6 +109,10 @@ impl VM {
                     if !self.binary_op(|a, b| Value::Number(a / b)) {
                         return InterpretResult::RuntimeError;
                     }
+                }
+                Ok(OpCode::Not) => {
+                    let value = self.pop();
+                    self.push(Value::Bool(VM::is_falsey(value)));
                 }
                 Ok(OpCode::Negate) => {
                     if !self.peek(0).is_number() {
