@@ -1,9 +1,10 @@
-use std::fmt::Arguments;
+use std::{fmt::Arguments, rc::Rc};
 
 use crate::{
     chunk::{Chunk, OpCode},
     compiler::Parser,
     debug::trace_execution,
+    object::{Obj, ObjString},
     value::Value,
 };
 
@@ -62,6 +63,14 @@ impl VM {
         return value.is_nil() || (value.is_bool() && !value.as_bool());
     }
 
+    fn concatenate(&mut self) {
+        let b = self.pop();
+        let a = self.pop();
+
+        let result = format!("{}{}", a.as_string(), b.as_string());
+        self.push(Value::Obj(Rc::new(Obj::String(ObjString::new(result)))));
+    }
+
     fn run(&mut self) -> InterpretResult {
         loop {
             trace_execution(self);
@@ -91,7 +100,16 @@ impl VM {
                     }
                 }
                 Ok(OpCode::Add) => {
-                    if !self.binary_op(|a, b| Value::Number(a + b)) {
+                    if self.peek(0).is_string() && self.peek(1).is_string() {
+                        self.concatenate();
+                    } else if self.peek(0).is_number() && self.peek(1).is_number() {
+                        let b = self.pop().as_number();
+                        let a = self.pop().as_number();
+                        self.push(Value::Number(a + b));
+                    } else {
+                        self.runtime_error(format_args!(
+                            "Operands must be two numbers or two strings."
+                        ));
                         return InterpretResult::RuntimeError;
                     }
                 }
@@ -154,7 +172,7 @@ impl VM {
 
     fn read_constant(&mut self) -> Value {
         let index = self.read_byte() as usize;
-        self.get_chunk().constants.values[index]
+        self.get_chunk().constants.values[index].clone()
     }
 
     fn binary_op<F>(&mut self, op: F) -> bool

@@ -1,6 +1,9 @@
+use std::rc::Rc;
+
 use crate::{
     chunk::{Chunk, OpCode},
     debug::print_code,
+    object::{Obj, ObjString},
     scanner::{Scanner, Token, TokenType},
     value::Value,
 };
@@ -180,6 +183,13 @@ impl<'a> Parser<'a> {
         self.emit_constant(Value::Number(value));
     }
 
+    fn string(&mut self) {
+        let content = &self.previous.lexeme[1..self.previous.lexeme.len() - 1];
+        self.emit_constant(Value::Obj(Rc::new(Obj::String(ObjString::new(
+            content.to_string(),
+        )))));
+    }
+
     fn unary(&mut self) {
         let operator_type = self.previous.token_type;
 
@@ -314,7 +324,7 @@ impl<'a> Parser<'a> {
                 precedence: Precedence::None,
             },
             TokenType::String => ParseRule {
-                prefix: None,
+                prefix: Some(Parser::string),
                 infix: None,
                 precedence: Precedence::None,
             },

@@ -1,10 +1,13 @@
-use std::fmt;
+use std::{fmt, rc::Rc};
 
-#[derive(Clone, Copy)]
+use crate::object::Obj;
+
+#[derive(Clone)]
 pub(crate) enum Value {
     Bool(bool),
     Nil,
     Number(f64),
+    Obj(Rc<Obj>),
 }
 
 impl Value {
@@ -20,6 +23,20 @@ impl Value {
         matches!(self, Value::Number(_))
     }
 
+    pub(crate) fn is_string(&self) -> bool {
+        match self {
+            Value::Obj(obj) => obj.is_string(),
+            _ => false,
+        }
+    }
+
+    fn as_obj(&self) -> &Rc<Obj> {
+        let Value::Obj(obj) = self else {
+            panic!("Value is not an object.");
+        };
+        obj
+    }
+
     pub(crate) fn as_bool(&self) -> bool {
         let Value::Bool(b) = self else {
             panic!("Value is not a boolean.");
@@ -33,6 +50,10 @@ impl Value {
         };
         *n
     }
+
+    pub(crate) fn as_string(&self) -> &String {
+        self.as_obj().as_string()
+    }
 }
 
 impl fmt::Display for Value {
@@ -41,6 +62,7 @@ impl fmt::Display for Value {
             Value::Bool(b) => write!(f, "{}", b),
             Value::Nil => write!(f, "nil"),
             Value::Number(n) => write!(f, "{}", n),
+            Value::Obj(obj) => write!(f, "{}", obj),
         }
     }
 }
@@ -51,6 +73,7 @@ impl PartialEq for Value {
             (Value::Bool(a), Value::Bool(b)) => a == b,
             (Value::Nil, Value::Nil) => true,
             (Value::Number(a), Value::Number(b)) => a == b,
+            (Value::Obj(a), Value::Obj(b)) => a.as_string() == b.as_string(),
             _ => false,
         }
     }
