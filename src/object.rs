@@ -1,4 +1,5 @@
 use core::fmt;
+// use std::hash::{DefaultHasher, Hash, Hasher};
 
 pub(crate) enum Obj {
     String(ObjString),
@@ -25,12 +26,32 @@ impl fmt::Display for Obj {
     }
 }
 
+//TODO
+#[derive(Clone, PartialEq)]
 pub(crate) struct ObjString {
     pub(crate) chars: String,
+    pub(crate) hash: u32,
 }
 
 impl ObjString {
     pub(crate) fn new(chars: String) -> Self {
-        Self { chars }
+        let hash = Self::hash_string(&chars);
+
+        Self { chars, hash }
+    }
+
+    fn hash_string(chars: &str) -> u32 {
+        let hash: u32 = 2166136261; // FNV offset basis
+        let prime: u32 = 16777619; // FNV prime
+
+        chars
+            .as_bytes()
+            .iter()
+            .fold(hash, |acc, &byte| (acc ^ (byte as u32)).wrapping_mul(prime))
+
+        // Use Hasher trait:
+        // let mut hasher = DefaultHasher::new();
+        // chars.hash(&mut hasher);
+        // hasher.finish() as u32
     }
 }
