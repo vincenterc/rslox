@@ -1,8 +1,9 @@
 use core::fmt;
+use std::rc::Rc;
 // use std::hash::{DefaultHasher, Hash, Hasher};
 
 pub(crate) enum Obj {
-    String(ObjString),
+    String(Rc<ObjString>),
 }
 
 impl Obj {
@@ -18,6 +19,14 @@ impl Obj {
     }
 }
 
+impl PartialEq for Obj {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Obj::String(a), Obj::String(b)) => Rc::ptr_eq(a, b),
+        }
+    }
+}
+
 impl fmt::Display for Obj {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -26,21 +35,17 @@ impl fmt::Display for Obj {
     }
 }
 
-//TODO
-#[derive(Clone, PartialEq)]
 pub(crate) struct ObjString {
     pub(crate) chars: String,
     pub(crate) hash: u32,
 }
 
 impl ObjString {
-    pub(crate) fn new(chars: String) -> Self {
-        let hash = Self::hash_string(&chars);
-
+    pub(crate) fn new(chars: String, hash: u32) -> Self {
         Self { chars, hash }
     }
 
-    fn hash_string(chars: &str) -> u32 {
+    pub(crate) fn hash_string(chars: &str) -> u32 {
         let hash: u32 = 2166136261; // FNV offset basis
         let prime: u32 = 16777619; // FNV prime
 

@@ -1,11 +1,12 @@
+use std::rc::Rc;
+
 use crate::{object::ObjString, value::Value};
 
-//TODO
-#[derive(Clone, PartialEq)]
+#[derive(Clone)]
 enum Entry {
     Empty,
     Tombstone,
-    Occupied { key: ObjString, value: Value },
+    Occupied { key: Rc<ObjString>, value: Value },
 }
 
 pub(crate) struct Table {
@@ -23,7 +24,7 @@ impl Table {
         }
     }
 
-    fn find_entry(&self, key: &ObjString) -> usize {
+    fn find_entry(&self, key: &Rc<ObjString>) -> usize {
         let mut index = (key.hash as usize) % self.entries.len();
         let mut tombstone: Option<usize> = None;
 
@@ -36,8 +37,7 @@ impl Table {
                     }
                 }
                 Entry::Occupied { key: k, .. } => {
-                    //TODO
-                    if k.chars == key.chars {
+                    if Rc::ptr_eq(k, key) {
                         return index;
                     }
                 }
@@ -47,7 +47,7 @@ impl Table {
         }
     }
 
-    pub(crate) fn get(&self, key: &ObjString) -> Option<&Value> {
+    pub(crate) fn get(&self, key: &Rc<ObjString>) -> Option<&Value> {
         if self.count == 0 {
             return None;
         }
@@ -76,7 +76,7 @@ impl Table {
         self.entries = entries;
     }
 
-    pub(crate) fn set(&mut self, key: ObjString, value: Value) -> bool {
+    pub(crate) fn set(&mut self, key: Rc<ObjString>, value: Value) -> bool {
         if (self.count + 1) as f64 > (self.entries.len() as f64) * TABLE_MAX_LOAD {
             let capacity = if self.entries.len() < 8 {
                 8
@@ -97,7 +97,7 @@ impl Table {
         is_new_key
     }
 
-    pub(crate) fn delete(&mut self, key: &ObjString) -> bool {
+    pub(crate) fn delete(&mut self, key: &Rc<ObjString>) -> bool {
         if self.count == 0 {
             return false;
         }
@@ -118,5 +118,51 @@ impl Table {
                 self.set(key.clone(), value.clone());
             }
         });
+    }
+}
+
+pub(crate) struct StringTable {
+    table: Table,
+}
+
+impl StringTable {
+    pub(crate) fn new() -> Self {
+        Self {
+            table: Table::new(),
+        }
+    }
+
+    pub(crate) fn intern(&mut self, chars: String) -> Rc<ObjString> {
+        let hash = ObjString::hash_string(&chars);
+
+        match self.find(&chars, hash) {
+            Some(s) => s.clone(),
+            None => {
+                let string = Rc::new(ObjString::new(chars, hash));
+                self.table.set(string.clone(), Value::Nil);
+                string
+            }
+        }
+    }
+
+    fn find(&self, chars: &str, hash: u32) -> Option<&Rc<ObjString>> {
+        if self.table.count == 0 {
+            return None;
+        }
+
+        let mut index = (hash as usize) % self.table.entries.len();
+        loop {
+            match &self.table.entries[index] {
+                Entry::Empty => return None,
+                Entry::Tombstone => {}
+                Entry::Occupied { key, .. } => {
+                    if key.hash == hash && key.chars == chars {
+                        return Some(key);
+                    }
+                }
+            }
+
+            index = (index + 1) % self.table.entries.len();
+        }
     }
 }

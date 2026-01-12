@@ -73,7 +73,7 @@ impl PartialEq for Value {
             (Value::Bool(a), Value::Bool(b)) => a == b,
             (Value::Nil, Value::Nil) => true,
             (Value::Number(a), Value::Number(b)) => a == b,
-            (Value::Obj(a), Value::Obj(b)) => a.as_string() == b.as_string(),
+            (Value::Obj(a), Value::Obj(b)) => a == b,
             _ => false,
         }
     }

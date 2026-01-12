@@ -4,7 +4,8 @@ use crate::{
     chunk::{Chunk, OpCode},
     compiler::Parser,
     debug::trace_execution,
-    object::{Obj, ObjString},
+    object::{Obj},
+    table::StringTable,
     value::Value,
 };
 
@@ -14,6 +15,7 @@ pub(crate) struct VM {
     pub(crate) chunk: Option<Chunk>,
     pub(crate) ip: usize,
     pub(crate) stack: Vec<Value>,
+    strings: StringTable,
 }
 
 pub(crate) enum InterpretResult {
@@ -28,6 +30,7 @@ impl VM {
             chunk: None,
             ip: 0,
             stack: Vec::with_capacity(STACK_MAX),
+            strings: StringTable::new(),
         }
     }
 
@@ -68,7 +71,8 @@ impl VM {
         let a = self.pop();
 
         let result = format!("{}{}", a.as_string(), b.as_string());
-        self.push(Value::Obj(Rc::new(Obj::String(ObjString::new(result)))));
+        let obj_string = self.strings.intern(result);
+        self.push(Value::Obj(Rc::new(Obj::String(obj_string))));
     }
 
     fn run(&mut self) -> InterpretResult {
@@ -153,7 +157,7 @@ impl VM {
 
     pub(crate) fn interpret(&mut self, source: &str) -> InterpretResult {
         let mut chunk = Chunk::new();
-        let mut parser = Parser::new(source, &mut chunk);
+        let mut parser = Parser::new(source, &mut chunk, &mut self.strings);
 
         if !parser.compile() {
             return InterpretResult::CompileError;

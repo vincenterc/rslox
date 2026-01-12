@@ -3,8 +3,9 @@ use std::rc::Rc;
 use crate::{
     chunk::{Chunk, OpCode},
     debug::print_code,
-    object::{Obj, ObjString},
+    object::{Obj},
     scanner::{Scanner, Token, TokenType},
+    table::StringTable,
     value::Value,
 };
 
@@ -46,10 +47,11 @@ pub(crate) struct Parser<'a> {
     previous: Token<'a>,
     pub(crate) had_error: bool,
     panic_mode: bool,
+    strings: &'a mut StringTable,
 }
 
 impl<'a> Parser<'a> {
-    pub(crate) fn new(source: &'a str, chunk: &'a mut Chunk) -> Self {
+    pub(crate) fn new(source: &'a str, chunk: &'a mut Chunk, strings: &'a mut StringTable) -> Self {
         Self {
             scanner: Scanner::new(source),
             compiling_chunk: chunk,
@@ -57,6 +59,7 @@ impl<'a> Parser<'a> {
             previous: Token::default(),
             had_error: false,
             panic_mode: false,
+            strings,
         }
     }
 
@@ -185,9 +188,8 @@ impl<'a> Parser<'a> {
 
     fn string(&mut self) {
         let content = &self.previous.lexeme[1..self.previous.lexeme.len() - 1];
-        self.emit_constant(Value::Obj(Rc::new(Obj::String(ObjString::new(
-            content.to_string(),
-        )))));
+        let obj_string = self.strings.intern(content.to_string());
+        self.emit_constant(Value::Obj(Rc::new(Obj::String(obj_string))));
     }
 
     fn unary(&mut self) {
