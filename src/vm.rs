@@ -4,7 +4,7 @@ use crate::{
     chunk::{Chunk, OpCode},
     compiler::Parser,
     debug::trace_execution,
-    object::{Obj},
+    object::Obj,
     table::StringTable,
     value::Value,
 };
@@ -144,8 +144,11 @@ impl VM {
                     let value = self.pop().as_number();
                     self.push(Value::Number(-value));
                 }
+                Ok(OpCode::Print) => {
+                    print!("{}", self.pop());
+                }
                 Ok(OpCode::Return) => {
-                    println!("{}", self.pop());
+                    // Exit interpreter.
                     return InterpretResult::Ok;
                 }
                 Err(_) => {

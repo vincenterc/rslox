@@ -3,7 +3,7 @@ use std::rc::Rc;
 use crate::{
     chunk::{Chunk, OpCode},
     debug::print_code,
-    object::{Obj},
+    object::Obj,
     scanner::{Scanner, Token, TokenType},
     table::StringTable,
     value::Value,
@@ -111,6 +111,18 @@ impl<'a> Parser<'a> {
         }
 
         self.error_at(true, message);
+    }
+
+    fn check(&self, token_type: TokenType) -> bool {
+        self.current.token_type == token_type
+    }
+
+    fn match_token(&mut self, token_type: TokenType) -> bool {
+        if !self.check(token_type) {
+            return false;
+        };
+        self.advance();
+        return true;
     }
 
     fn emit_byte(&mut self, byte: u8) {
@@ -432,10 +444,29 @@ impl<'a> Parser<'a> {
         self.parse_precedence(Precedence::Assignment);
     }
 
+    fn print_statement(&mut self) {
+        self.expression();
+        self.consume(TokenType::Semicolon, "Expect ';' after value.");
+        self.emit_byte(OpCode::Print.into());
+    }
+
+    fn declaration(&mut self) {
+        self.statement();
+    }
+
+    fn statement(&mut self) {
+        if self.match_token(TokenType::Print) {
+            self.print_statement();
+        }
+    }
+
     pub(crate) fn compile(&mut self) -> bool {
         self.advance();
-        self.expression();
-        self.consume(TokenType::Eof, "Expect end of expression.");
+
+        while !self.match_token(TokenType::Eof) {
+            self.declaration();
+        }
+
         self.end_compiler();
         !self.had_error
     }

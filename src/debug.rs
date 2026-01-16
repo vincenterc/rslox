@@ -34,6 +34,7 @@ fn disassemble_instruction(chunk: &Chunk, offset: usize) -> usize {
         Ok(OpCode::Divide) => simple_instruction("OP_DIVIDE", offset),
         Ok(OpCode::Not) => simple_instruction("OP_NOT", offset),
         Ok(OpCode::Negate) => simple_instruction("OP_NEGATE", offset),
+        Ok(OpCode::Print) => simple_instruction("OP_PRINT", offset),
         Ok(OpCode::Return) => simple_instruction("OP_RETURN", offset),
         Err(_) => {
             println!("Unknown opcode {instruction}");

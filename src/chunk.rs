@@ -18,6 +18,7 @@ pub(crate) enum OpCode {
     Divide,
     Not,
     Negate,
+    Print,
     Return,
 }
 
