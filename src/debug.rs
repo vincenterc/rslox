@@ -25,6 +25,7 @@ fn disassemble_instruction(chunk: &Chunk, offset: usize) -> usize {
         Ok(OpCode::Nil) => simple_instruction("OP_NIL", offset),
         Ok(OpCode::True) => simple_instruction("OP_TRUE", offset),
         Ok(OpCode::False) => simple_instruction("OP_FALSE", offset),
+        Ok(OpCode::Pop) => simple_instruction("OP_POP", offset),
         Ok(OpCode::Equal) => simple_instruction("OP_EQUAL", offset),
         Ok(OpCode::Greater) => simple_instruction("OP_GREATER", offset),
         Ok(OpCode::Less) => simple_instruction("OP_LESS", offset),

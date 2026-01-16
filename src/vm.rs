@@ -88,6 +88,9 @@ impl VM {
                 Ok(OpCode::Nil) => self.push(Value::Nil),
                 Ok(OpCode::True) => self.push(Value::Bool(true)),
                 Ok(OpCode::False) => self.push(Value::Bool(false)),
+                Ok(OpCode::Pop) => {
+                    self.pop();
+                }
                 Ok(OpCode::Equal) => {
                     let b = self.pop();
                     let a = self.pop();
