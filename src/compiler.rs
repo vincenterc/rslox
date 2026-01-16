@@ -456,8 +456,35 @@ impl<'a> Parser<'a> {
         self.emit_byte(OpCode::Print.into());
     }
 
+    fn synchronize(&mut self) {
+        self.panic_mode = false;
+
+        while self.current.token_type != TokenType::Eof {
+            if self.previous.token_type == TokenType::Semicolon {
+                return;
+            }
+            match self.current.token_type {
+                TokenType::Class
+                | TokenType::Fun
+                | TokenType::Var
+                | TokenType::For
+                | TokenType::If
+                | TokenType::While
+                | TokenType::Print
+                | TokenType::Return => return,
+                _ => {} //Do nothing
+            }
+        }
+
+        self.advance();
+    }
+
     fn declaration(&mut self) {
         self.statement();
+
+        if self.panic_mode {
+            self.synchronize();
+        }
     }
 
     fn statement(&mut self) {
