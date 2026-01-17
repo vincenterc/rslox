@@ -60,8 +60,8 @@ impl VM {
         self.stack.pop().expect("Stack underflow!")
     }
 
-    fn peek(&self, distance: usize) -> &Value {
-        &self.stack[self.stack.len() - 1 - distance]
+    fn peek(&self, distance: usize) -> Value {
+        self.stack[self.stack.len() - 1 - distance].clone()
     }
 
     fn is_falsey(value: Value) -> bool {
@@ -103,7 +103,7 @@ impl VM {
                 }
                 Ok(OpCode::DefineGlobal) => {
                     let name = self.read_string();
-                    self.globals.set(name, self.peek(0).clone());
+                    self.globals.set(name, self.peek(0));
                     self.pop();
                 }
                 Ok(OpCode::Equal) => {
