@@ -185,6 +185,7 @@ impl VM {
         }
 
         self.chunk = Some(chunk);
+        self.ip = 0;
 
         self.run()
     }
