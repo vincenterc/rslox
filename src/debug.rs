@@ -11,6 +11,20 @@ pub(crate) fn disassemble_chunk(chunk: &Chunk, name: &str) {
     }
 }
 
+fn constant_instruction(name: &str, chunk: &Chunk, offset: usize) -> usize {
+    let constant = chunk.code[offset + 1] as usize;
+    println!(
+        "{:<16} {:4} '{}'",
+        name, constant, chunk.constants.values[constant]
+    );
+    offset + 2
+}
+
+fn simple_instruction(name: &str, offset: usize) -> usize {
+    println!("{name}");
+    offset + 1
+}
+
 fn disassemble_instruction(chunk: &Chunk, offset: usize) -> usize {
     print!("{offset:04} ");
     if offset > 0 && chunk.lines[offset] == chunk.lines[offset - 1] {
@@ -44,20 +58,6 @@ fn disassemble_instruction(chunk: &Chunk, offset: usize) -> usize {
             offset + 1
         }
     }
-}
-
-fn constant_instruction(name: &str, chunk: &Chunk, offset: usize) -> usize {
-    let constant = chunk.code[offset + 1] as usize;
-    println!(
-        "{:<16} {:4} '{}'",
-        name, constant, chunk.constants.values[constant]
-    );
-    offset + 2
-}
-
-fn simple_instruction(name: &str, offset: usize) -> usize {
-    println!("{name}");
-    offset + 1
 }
 
 #[cfg(feature = "debug_trace_execution")]
