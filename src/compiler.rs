@@ -159,6 +159,20 @@ impl<'a> Parser<'a> {
         print_code(self);
     }
 
+    fn identifier_constant(&mut self, name: &str) -> u8 {
+        let obj_string = self.strings.intern(name.to_string());
+        self.make_constant(Value::Obj(Rc::new(Obj::String(obj_string))))
+    }
+
+    fn parse_variable(&mut self, error_message: &str) -> u8 {
+        self.consume(TokenType::Identifier, error_message);
+        self.identifier_constant(self.previous.lexeme)
+    }
+
+    fn define_variable(&mut self, global: u8) {
+        self.emit_bytes(OpCode::DefineGlobal.into(), global);
+    }
+
     fn binary(&mut self) {
         let operator_type = self.previous.token_type;
         let rule = Self::get_rule(operator_type);
@@ -444,6 +458,19 @@ impl<'a> Parser<'a> {
         self.parse_precedence(Precedence::Assignment);
     }
 
+    fn var_declaration(&mut self) {
+        let global = self.parse_variable("Expect variable name.");
+
+        if self.match_token(TokenType::Equal) {
+            self.expression();
+        } else {
+            self.emit_byte(OpCode::Nil.into());
+        }
+        self.consume(TokenType::Semicolon, "Expect ';' after expression.");
+
+        self.define_variable(global);
+    }
+
     fn expression_statement(&mut self) {
         self.expression();
         self.consume(TokenType::Semicolon, "Expect ';' after expression.");
@@ -480,7 +507,11 @@ impl<'a> Parser<'a> {
     }
 
     fn declaration(&mut self) {
-        self.statement();
+        if self.match_token(TokenType::Var) {
+            self.var_declaration();
+        } else {
+            self.statement();
+        }
 
         if self.panic_mode {
             self.synchronize();

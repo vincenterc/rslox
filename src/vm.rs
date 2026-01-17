@@ -4,8 +4,8 @@ use crate::{
     chunk::{Chunk, OpCode},
     compiler::Parser,
     debug::trace_execution,
-    object::Obj,
-    table::StringTable,
+    object::{Obj, ObjString},
+    table::{StringTable, Table},
     value::Value,
 };
 
@@ -15,6 +15,7 @@ pub(crate) struct VM {
     pub(crate) chunk: Option<Chunk>,
     pub(crate) ip: usize,
     pub(crate) stack: Vec<Value>,
+    globals: Table,
     strings: StringTable,
 }
 
@@ -30,6 +31,7 @@ impl VM {
             chunk: None,
             ip: 0,
             stack: Vec::with_capacity(STACK_MAX),
+            globals: Table::new(),
             strings: StringTable::new(),
         }
     }
@@ -91,7 +93,11 @@ impl VM {
                 Ok(OpCode::Pop) => {
                     self.pop();
                 }
-                Ok(OpCode::DefineGlobal) => {}
+                Ok(OpCode::DefineGlobal) => {
+                    let name = self.read_string();
+                    self.globals.set(name, self.peek(0).clone());
+                    self.pop();
+                }
                 Ok(OpCode::Equal) => {
                     let b = self.pop();
                     let a = self.pop();
@@ -184,6 +190,11 @@ impl VM {
     fn read_constant(&mut self) -> Value {
         let index = self.read_byte() as usize;
         self.get_chunk().constants.values[index].clone()
+    }
+
+    fn read_string(&mut self) -> Rc<ObjString> {
+        let value = self.read_constant();
+        value.as_string()
     }
 
     fn binary_op<F>(&mut self, op: F) -> bool

@@ -1,6 +1,6 @@
 use std::{fmt, rc::Rc};
 
-use crate::object::Obj;
+use crate::object::{Obj, ObjString};
 
 #[derive(Clone)]
 pub(crate) enum Value {
@@ -49,6 +49,10 @@ impl Value {
             panic!("Value is not a number.");
         };
         *n
+    }
+
+    pub(crate) fn as_string(&self) -> Rc<ObjString> {
+        self.as_obj().as_string()
     }
 
     pub(crate) fn as_cstring(&self) -> &String {

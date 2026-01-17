@@ -11,6 +11,13 @@ impl Obj {
         matches!(self, Obj::String(_))
     }
 
+    pub(crate) fn as_string(&self) -> Rc<ObjString> {
+        let Obj::String(s) = self else {
+            panic!("Object is not a string.");
+        };
+        s.clone()
+    }
+
     pub(crate) fn as_cstring(&self) -> &String {
         let Obj::String(s) = self else {
             panic!("Object is not a string.");
