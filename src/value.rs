@@ -51,8 +51,8 @@ impl Value {
         *n
     }
 
-    pub(crate) fn as_string(&self) -> &String {
-        self.as_obj().as_string()
+    pub(crate) fn as_cstring(&self) -> &String {
+        self.as_obj().as_cstring()
     }
 }
 

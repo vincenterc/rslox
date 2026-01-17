@@ -70,7 +70,7 @@ impl VM {
         let b = self.pop();
         let a = self.pop();
 
-        let result = format!("{}{}", a.as_string(), b.as_string());
+        let result = format!("{}{}", a.as_cstring(), b.as_cstring());
         let obj_string = self.strings.intern(result);
         self.push(Value::Obj(Rc::new(Obj::String(obj_string))));
     }
@@ -91,6 +91,7 @@ impl VM {
                 Ok(OpCode::Pop) => {
                     self.pop();
                 }
+                Ok(OpCode::DefineGlobal) => {}
                 Ok(OpCode::Equal) => {
                     let b = self.pop();
                     let a = self.pop();
