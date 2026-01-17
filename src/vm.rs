@@ -163,7 +163,7 @@ impl VM {
                     self.push(Value::Number(-value));
                 }
                 Ok(OpCode::Print) => {
-                    print!("{}", self.pop());
+                    println!("{}", self.pop());
                 }
                 Ok(OpCode::Return) => {
                     // Exit interpreter.
