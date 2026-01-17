@@ -218,6 +218,15 @@ impl<'a> Parser<'a> {
         self.emit_constant(Value::Obj(Rc::new(Obj::String(obj_string))));
     }
 
+    fn named_variable(&mut self, name: &str) {
+        let arg = self.identifier_constant(name);
+        self.emit_bytes(OpCode::GetGlobal.into(), arg);
+    }
+
+    fn variable(&mut self) {
+        self.named_variable(self.previous.lexeme);
+    }
+
     fn unary(&mut self) {
         let operator_type = self.previous.token_type;
 
@@ -347,7 +356,7 @@ impl<'a> Parser<'a> {
                 precedence: Precedence::Comparison,
             },
             TokenType::Identifier => ParseRule {
-                prefix: None,
+                prefix: Some(Parser::variable),
                 infix: None,
                 precedence: Precedence::None,
             },

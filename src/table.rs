@@ -47,14 +47,14 @@ impl Table {
         }
     }
 
-    pub(crate) fn get(&self, key: &Rc<ObjString>) -> Option<&Value> {
+    pub(crate) fn get(&self, key: &Rc<ObjString>) -> Option<Value> {
         if self.count == 0 {
             return None;
         }
 
         let index = self.find_entry(key);
         match &self.entries[index] {
-            Entry::Occupied { value, .. } => return Some(value),
+            Entry::Occupied { value, .. } => return Some(value.clone()),
             _ => return None,
         }
     }
