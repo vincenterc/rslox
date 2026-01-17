@@ -160,7 +160,7 @@ impl<'a> Parser<'a> {
     }
 
     fn identifier_constant(&mut self, name: &str) -> u8 {
-        let obj_string = self.strings.intern(name.to_string());
+        let obj_string = self.strings.copy(name);
         self.make_constant(Value::Obj(Rc::new(Obj::String(obj_string))))
     }
 
@@ -214,7 +214,7 @@ impl<'a> Parser<'a> {
 
     fn string(&mut self) {
         let content = &self.previous.lexeme[1..self.previous.lexeme.len() - 1];
-        let obj_string = self.strings.intern(content.to_string());
+        let obj_string = self.strings.copy(content);
         self.emit_constant(Value::Obj(Rc::new(Obj::String(obj_string))));
     }
 

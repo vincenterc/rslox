@@ -132,16 +132,21 @@ impl StringTable {
         }
     }
 
-    pub(crate) fn intern(&mut self, chars: String) -> Rc<ObjString> {
+    pub(crate) fn take(&mut self, chars: String) -> Rc<ObjString> {
         let hash = ObjString::hash_string(&chars);
 
         match self.find(&chars, hash) {
             Some(s) => s.clone(),
-            None => {
-                let string = Rc::new(ObjString::new(chars, hash));
-                self.table.set(string.clone(), Value::Nil);
-                string
-            }
+            None => self.allocate_string(chars, hash),
+        }
+    }
+
+    pub(crate) fn copy(&mut self, chars: &str) -> Rc<ObjString> {
+        let hash = ObjString::hash_string(chars);
+
+        match self.find(chars, hash) {
+            Some(s) => s.clone(),
+            None => self.allocate_string(chars.to_owned(), hash),
         }
     }
 
@@ -164,5 +169,11 @@ impl StringTable {
 
             index = (index + 1) % self.table.entries.len();
         }
+    }
+
+    fn allocate_string(&mut self, chars: String, hash: u32) -> Rc<ObjString> {
+        let string = Rc::new(ObjString::new(chars, hash));
+        self.table.set(string.clone(), Value::Nil);
+        string
     }
 }

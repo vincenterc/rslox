@@ -72,9 +72,9 @@ impl VM {
         let b = self.pop();
         let a = self.pop();
 
-        let result = format!("{}{}", a.as_cstring(), b.as_cstring());
-        let obj_string = self.strings.intern(result);
-        self.push(Value::Obj(Rc::new(Obj::String(obj_string))));
+        let chars = format!("{}{}", a.as_cstring(), b.as_cstring());
+        let result = self.strings.take(chars);
+        self.push(Value::Obj(Rc::new(Obj::String(result))));
     }
 
     fn run(&mut self) -> InterpretResult {
