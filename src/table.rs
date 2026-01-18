@@ -24,12 +24,12 @@ impl Table {
         }
     }
 
-    fn find_entry(&self, key: &Rc<ObjString>) -> usize {
-        let mut index = (key.hash as usize) % self.entries.len();
+    fn find_entry(entries: &[Entry], key: &Rc<ObjString>) -> usize {
+        let mut index = (key.hash as usize) % entries.len();
         let mut tombstone: Option<usize> = None;
 
         loop {
-            match &self.entries[index] {
+            match &entries[index] {
                 Entry::Empty => return tombstone.unwrap_or(index),
                 Entry::Tombstone => {
                     if tombstone.is_none() {
@@ -43,7 +43,7 @@ impl Table {
                 }
             }
 
-            index = (index + 1) % self.entries.len();
+            index = (index + 1) % entries.len();
         }
     }
 
@@ -52,7 +52,7 @@ impl Table {
             return None;
         }
 
-        let index = self.find_entry(key);
+        let index = Self::find_entry(&self.entries, key);
         match &self.entries[index] {
             Entry::Occupied { value, .. } => return Some(value.clone()),
             _ => return None,
@@ -67,7 +67,7 @@ impl Table {
             .into_iter()
             .for_each(|entry| {
                 if let Entry::Occupied { key, value } = entry {
-                    let dest = self.find_entry(&key);
+                    let dest = Self::find_entry(&entries, &key);
                     entries[dest] = Entry::Occupied { key, value };
                     self.count += 1;
                 }
@@ -86,7 +86,7 @@ impl Table {
             self.adjust_capacity(capacity);
         }
 
-        let index = self.find_entry(&key);
+        let index = Self::find_entry(&self.entries, &key);
         let entry = &mut self.entries[index];
         let is_new_key = matches!(entry, Entry::Empty | Entry::Tombstone);
         if matches!(entry, Entry::Empty) {
@@ -102,7 +102,7 @@ impl Table {
             return false;
         }
 
-        let index = self.find_entry(key);
+        let index = Self::find_entry(&self.entries, key);
         match &self.entries[index] {
             Entry::Occupied { .. } => {
                 self.entries[index] = Entry::Tombstone;
