@@ -531,9 +531,9 @@ impl<'a> Parser<'a> {
                 | TokenType::Return => return,
                 _ => {} //Do nothing
             }
-        }
 
-        self.advance();
+            self.advance();
+        }
     }
 
     fn declaration(&mut self) {
