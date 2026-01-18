@@ -83,12 +83,22 @@ impl<'a> Parser<'a> {
 
         match token.token_type {
             TokenType::Eof => eprint!(" at end"),
-            TokenType::Error => {}
-            _ => eprint!(" at {}", token.lexeme),
+            TokenType::Error => {
+                // Nothing
+            }
+            _ => eprint!(" at '{}'", token.lexeme),
         }
 
         eprintln!(": {}", message);
         self.had_error = true;
+    }
+
+    fn error(&mut self, message: &str) {
+        self.error_at(false, message);
+    }
+
+    fn error_at_current(&mut self, message: &str) {
+        self.error_at(true, message)
     }
 
     fn advance(&mut self) {
@@ -100,7 +110,7 @@ impl<'a> Parser<'a> {
                 break;
             }
 
-            self.error_at(true, self.current.lexeme);
+            self.error_at_current(self.current.lexeme);
         }
     }
 
@@ -110,7 +120,7 @@ impl<'a> Parser<'a> {
             return;
         }
 
-        self.error_at(true, message);
+        self.error_at_current(message);
     }
 
     fn check(&self, token_type: TokenType) -> bool {
@@ -142,7 +152,7 @@ impl<'a> Parser<'a> {
     fn make_constant(&mut self, value: Value) -> u8 {
         let constant = self.compiling_chunk.add_constant(value);
         if constant > u8::MAX as usize {
-            self.error_at(false, "Too many constants in one chunk.");
+            self.error("Too many constants in one chunk.");
             return 0;
         }
 
@@ -250,7 +260,7 @@ impl<'a> Parser<'a> {
     fn parse_precedence(&mut self, precedence: Precedence) {
         self.advance();
         let Some(prefix_rule) = Self::get_rule(self.previous.token_type).prefix else {
-            self.error_at(false, "Expect expression.");
+            self.error("Expect expression.");
             return;
         };
 
@@ -265,7 +275,7 @@ impl<'a> Parser<'a> {
         }
 
         if can_assign && self.match_token(TokenType::Equal) {
-            self.error_at(false, "Invalid assignment target.");
+            self.error("Invalid assignment target.");
         }
     }
 
