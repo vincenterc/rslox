@@ -106,6 +106,14 @@ impl VM {
                     self.globals.set(name, self.peek(0));
                     self.pop();
                 }
+                Ok(OpCode::SetGlobal) => {
+                    let name = self.read_string();
+                    if self.globals.set(name.clone(), self.peek(0)) {
+                        self.globals.delete(&name);
+                        self.runtime_error(format_args!("Undefined variable '{}'.", name.chars));
+                        return InterpretResult::RuntimeError;
+                    }
+                }
                 Ok(OpCode::Equal) => {
                     let b = self.pop();
                     let a = self.pop();

@@ -32,7 +32,7 @@ impl Precedence {
     }
 }
 
-type ParseFn<'a> = fn(&mut Parser<'a>);
+type ParseFn<'a> = fn(&mut Parser<'a>, bool);
 
 struct ParseRule<'a> {
     prefix: Option<ParseFn<'a>>,
@@ -173,7 +173,7 @@ impl<'a> Parser<'a> {
         self.emit_bytes(OpCode::DefineGlobal.into(), global);
     }
 
-    fn binary(&mut self) {
+    fn binary(&mut self, _can_assign: bool) {
         let operator_type = self.previous.token_type;
         let rule = Self::get_rule(operator_type);
         self.parse_precedence(rule.precedence.next());
@@ -193,7 +193,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn literal(&mut self) {
+    fn literal(&mut self, _can_assign: bool) {
         match self.previous.token_type {
             TokenType::False => self.emit_byte(OpCode::False.into()),
             TokenType::Nil => self.emit_byte(OpCode::Nil.into()),
@@ -202,32 +202,38 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn grouping(&mut self) {
+    fn grouping(&mut self, _can_assign: bool) {
         self.expression();
         self.consume(TokenType::RightParen, "Expect ')' after expression.");
     }
 
-    fn number(&mut self) {
+    fn number(&mut self, _can_assign: bool) {
         let value: f64 = self.previous.lexeme.parse().unwrap();
         self.emit_constant(Value::Number(value));
     }
 
-    fn string(&mut self) {
+    fn string(&mut self, _can_assign: bool) {
         let content = &self.previous.lexeme[1..self.previous.lexeme.len() - 1];
         let obj_string = self.strings.copy(content);
         self.emit_constant(Value::Obj(Rc::new(Obj::String(obj_string))));
     }
 
-    fn named_variable(&mut self, name: &str) {
+    fn named_variable(&mut self, name: &str, can_assign: bool) {
         let arg = self.identifier_constant(name);
-        self.emit_bytes(OpCode::GetGlobal.into(), arg);
+
+        if can_assign && self.match_token(TokenType::Equal) {
+            self.expression();
+            self.emit_bytes(OpCode::SetGlobal.into(), arg);
+        } else {
+            self.emit_bytes(OpCode::GetGlobal.into(), arg);
+        }
     }
 
-    fn variable(&mut self) {
-        self.named_variable(self.previous.lexeme);
+    fn variable(&mut self, can_assign: bool) {
+        self.named_variable(self.previous.lexeme, can_assign);
     }
 
-    fn unary(&mut self) {
+    fn unary(&mut self, _can_assign: bool) {
         let operator_type = self.previous.token_type;
 
         // Compile the operand.
@@ -248,13 +254,18 @@ impl<'a> Parser<'a> {
             return;
         };
 
-        prefix_rule(self);
+        let can_assign = precedence <= Precedence::Assignment;
+        prefix_rule(self, can_assign);
 
         while precedence <= Self::get_rule(self.current.token_type).precedence {
             self.advance();
             if let Some(infix_rule) = Self::get_rule(self.previous.token_type).infix {
-                infix_rule(self);
+                infix_rule(self, can_assign);
             }
+        }
+
+        if can_assign && self.match_token(TokenType::Equal) {
+            self.error_at(false, "Invalid assignment target.");
         }
     }
 

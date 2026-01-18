@@ -42,6 +42,7 @@ fn disassemble_instruction(chunk: &Chunk, offset: usize) -> usize {
         Ok(OpCode::Pop) => simple_instruction("OP_POP", offset),
         Ok(OpCode::GetGlobal) => constant_instruction("OP_GET_GLOBAL", chunk, offset),
         Ok(OpCode::DefineGlobal) => constant_instruction("OP_DEFINE_GLOBAL", chunk, offset),
+        Ok(OpCode::SetGlobal) => constant_instruction("OP_SET_GLOBAL", chunk, offset),
         Ok(OpCode::Equal) => simple_instruction("OP_EQUAL", offset),
         Ok(OpCode::Greater) => simple_instruction("OP_GREATER", offset),
         Ok(OpCode::Less) => simple_instruction("OP_LESS", offset),
