@@ -213,8 +213,8 @@ impl<'a> Parser<'a> {
         self.make_constant(Value::Obj(Rc::new(Obj::String(obj_string))))
     }
 
-    fn identifiers_equal(a: &Token, b: &Token) -> bool {
-        a.lexeme == b.lexeme
+    fn identifiers_equal(a: &str, b: &str) -> bool {
+        a == b
     }
 
     fn resolve_local(&mut self, name: &str) -> Option<usize> {
@@ -224,7 +224,7 @@ impl<'a> Parser<'a> {
             .iter()
             .enumerate()
             .rev()
-            .find(|(_, local)| name == local.name.lexeme)
+            .find(|(_, local)| Self::identifiers_equal(name, local.name.lexeme))
             .map(|(i, local)| (i, local.depth));
         if let Some((i, depth)) = result {
             if depth == -1 {
@@ -256,7 +256,7 @@ impl<'a> Parser<'a> {
                 break;
             }
 
-            if Self::identifiers_equal(&name, &local.name) {
+            if Self::identifiers_equal(name.lexeme, local.name.lexeme) {
                 has_existed = true;
             }
         }
