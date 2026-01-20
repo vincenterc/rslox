@@ -9,6 +9,8 @@ use crate::{
     value::Value,
 };
 
+const UINT8_COUNT: usize = (u8::MAX as usize) + 1;
+
 #[repr(u8)]
 #[derive(Debug, PartialEq, PartialOrd)]
 enum Precedence {
@@ -40,8 +42,28 @@ struct ParseRule<'a> {
     precedence: Precedence,
 }
 
+struct Local<'a> {
+    name: Token<'a>,
+    depth: i32,
+}
+
+struct Compiler<'a> {
+    locals: Vec<Local<'a>>,
+    scope_depth: i32,
+}
+
+impl<'a> Compiler<'a> {
+    fn new() -> Self {
+        Self {
+            locals: Vec::with_capacity(UINT8_COUNT),
+            scope_depth: 0,
+        }
+    }
+}
+
 pub(crate) struct Parser<'a> {
     scanner: Scanner<'a>,
+    current_compiler: Compiler<'a>,
     pub(crate) compiling_chunk: &'a mut Chunk,
     current: Token<'a>,
     previous: Token<'a>,
@@ -54,6 +76,7 @@ impl<'a> Parser<'a> {
     pub(crate) fn new(source: &'a str, chunk: &'a mut Chunk, strings: &'a mut StringTable) -> Self {
         Self {
             scanner: Scanner::new(source),
+            current_compiler: Compiler::new(),
             compiling_chunk: chunk,
             current: Token::default(),
             previous: Token::default(),
@@ -169,17 +192,103 @@ impl<'a> Parser<'a> {
         print_code(self);
     }
 
+    fn begin_scope(&mut self) {
+        self.current_compiler.scope_depth += 1;
+    }
+
+    fn end_scope(&mut self) {
+        self.current_compiler.scope_depth -= 1;
+
+        while self.current_compiler.locals.len() > 0
+            && self.current_compiler.locals[self.current_compiler.locals.len() - 1].depth
+                > self.current_compiler.scope_depth
+        {
+            self.emit_byte(OpCode::Pop.into());
+            self.current_compiler.locals.pop();
+        }
+    }
+
     fn identifier_constant(&mut self, name: &str) -> u8 {
         let obj_string = self.strings.copy(name);
         self.make_constant(Value::Obj(Rc::new(Obj::String(obj_string))))
     }
 
+    fn identifiers_equal(a: &Token, b: &Token) -> bool {
+        a.lexeme == b.lexeme
+    }
+
+    fn resolve_local(&mut self, name: &str) -> Option<usize> {
+        let result = self
+            .current_compiler
+            .locals
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(_, local)| name == local.name.lexeme)
+            .map(|(i, local)| (i, local.depth));
+        if let Some((i, depth)) = result {
+            if depth == -1 {
+                self.error("Can't read local variable in its own initializer.");
+            }
+            return Some(i);
+        }
+        None
+    }
+
+    fn add_local(&mut self, name: Token<'a>) {
+        if self.current_compiler.locals.len() == UINT8_COUNT {
+            self.error("Too many local variables in function.");
+            return;
+        }
+
+        self.current_compiler.locals.push(Local { name, depth: -1 });
+    }
+
+    fn declare_variable(&mut self) {
+        if self.current_compiler.scope_depth == 0 {
+            return;
+        }
+
+        let name = self.previous.clone();
+        let mut has_existed = false;
+        for local in self.current_compiler.locals.iter().rev() {
+            if local.depth != -1 && local.depth < self.current_compiler.scope_depth {
+                break;
+            }
+
+            if Self::identifiers_equal(&name, &local.name) {
+                has_existed = true;
+            }
+        }
+        if has_existed {
+            self.error("Already a variable with this name in this scope.");
+        }
+
+        self.add_local(name);
+    }
+
     fn parse_variable(&mut self, error_message: &str) -> u8 {
         self.consume(TokenType::Identifier, error_message);
+
+        self.declare_variable();
+        if self.current_compiler.scope_depth > 0 {
+            return 0;
+        }
+
         self.identifier_constant(self.previous.lexeme)
     }
 
+    fn mark_initialized(&mut self) {
+        let index = self.current_compiler.locals.len() - 1;
+        self.current_compiler.locals[index].depth = self.current_compiler.scope_depth;
+    }
+
     fn define_variable(&mut self, global: u8) {
+        if self.current_compiler.scope_depth > 0 {
+            self.mark_initialized();
+            return;
+        }
+
         self.emit_bytes(OpCode::DefineGlobal.into(), global);
     }
 
@@ -229,13 +338,21 @@ impl<'a> Parser<'a> {
     }
 
     fn named_variable(&mut self, name: &str, can_assign: bool) {
-        let arg = self.identifier_constant(name);
+        let (get_op, set_op, arg) = if let Some(slot) = self.resolve_local(name) {
+            (OpCode::GetLocal.into(), OpCode::SetLocal.into(), slot as u8)
+        } else {
+            (
+                OpCode::GetGlobal.into(),
+                OpCode::SetGlobal.into(),
+                self.identifier_constant(name),
+            )
+        };
 
         if can_assign && self.match_token(TokenType::Equal) {
             self.expression();
-            self.emit_bytes(OpCode::SetGlobal.into(), arg);
+            self.emit_bytes(set_op, arg);
         } else {
-            self.emit_bytes(OpCode::GetGlobal.into(), arg);
+            self.emit_bytes(get_op, arg);
         }
     }
 
@@ -488,6 +605,14 @@ impl<'a> Parser<'a> {
         self.parse_precedence(Precedence::Assignment);
     }
 
+    fn block(&mut self) {
+        while !self.check(TokenType::RightBrace) && !self.check(TokenType::Eof) {
+            self.declaration();
+        }
+
+        self.consume(TokenType::RightBrace, "Expect '}' after block.");
+    }
+
     fn var_declaration(&mut self) {
         let global = self.parse_variable("Expect variable name.");
 
@@ -551,6 +676,10 @@ impl<'a> Parser<'a> {
     fn statement(&mut self) {
         if self.match_token(TokenType::Print) {
             self.print_statement();
+        } else if self.match_token(TokenType::LeftBrace) {
+            self.begin_scope();
+            self.block();
+            self.end_scope();
         } else {
             self.expression_statement();
         }

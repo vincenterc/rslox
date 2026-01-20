@@ -25,6 +25,12 @@ fn simple_instruction(name: &str, offset: usize) -> usize {
     offset + 1
 }
 
+fn byte_instruction(name: &str, chunk: &Chunk, offset: usize) -> usize {
+    let slot = chunk.code[offset + 1];
+    println!("{:<16} {:4}", name, slot);
+    offset + 2
+}
+
 fn disassemble_instruction(chunk: &Chunk, offset: usize) -> usize {
     print!("{offset:04} ");
     if offset > 0 && chunk.lines[offset] == chunk.lines[offset - 1] {
@@ -40,6 +46,8 @@ fn disassemble_instruction(chunk: &Chunk, offset: usize) -> usize {
         Ok(OpCode::True) => simple_instruction("OP_TRUE", offset),
         Ok(OpCode::False) => simple_instruction("OP_FALSE", offset),
         Ok(OpCode::Pop) => simple_instruction("OP_POP", offset),
+        Ok(OpCode::GetLocal) => byte_instruction("OP_GET_LOCAL", chunk, offset),
+        Ok(OpCode::SetLocal) => byte_instruction("OP_SET_LOCAL", chunk, offset),
         Ok(OpCode::GetGlobal) => constant_instruction("OP_GET_GLOBAL", chunk, offset),
         Ok(OpCode::DefineGlobal) => constant_instruction("OP_DEFINE_GLOBAL", chunk, offset),
         Ok(OpCode::SetGlobal) => constant_instruction("OP_SET_GLOBAL", chunk, offset),
