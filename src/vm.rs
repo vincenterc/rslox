@@ -181,6 +181,16 @@ impl VM {
                 Ok(OpCode::Print) => {
                     println!("{}", self.pop());
                 }
+                Ok(OpCode::Jump) => {
+                    let offset = self.read_short();
+                    self.ip += offset;
+                }
+                Ok(OpCode::JumpIfFalse) => {
+                    let offset = self.read_short();
+                    if Self::is_falsey(self.peek(0)) {
+                        self.ip += offset;
+                    }
+                }
                 Ok(OpCode::Return) => {
                     // Exit interpreter.
                     return InterpretResult::Ok;
@@ -215,6 +225,16 @@ impl VM {
     fn read_constant(&mut self) -> Value {
         let index = self.read_byte() as usize;
         self.get_chunk().constants.values[index].clone()
+    }
+
+    fn read_short(&mut self) -> usize {
+        self.ip += 2;
+        let chunk = self.get_chunk();
+        let high = chunk.code[self.ip - 2];
+        let low = chunk.code[self.ip - 1];
+        // let offset = (high as u16) << 8 | low as u16;
+        // offset as usize
+        u16::from_be_bytes([high, low]) as usize
     }
 
     fn read_string(&mut self) -> Rc<ObjString> {

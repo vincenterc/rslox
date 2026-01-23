@@ -25,6 +25,8 @@ pub(crate) enum OpCode {
     Not,
     Negate,
     Print,
+    Jump,
+    JumpIfFalse,
     Return,
 }
 

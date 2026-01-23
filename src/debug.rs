@@ -31,6 +31,18 @@ fn byte_instruction(name: &str, chunk: &Chunk, offset: usize) -> usize {
     offset + 2
 }
 
+fn jump_instruction(name: &str, sign: i16, chunk: &Chunk, offset: usize) -> usize {
+    let jump = u16::from_be_bytes([chunk.code[offset + 1], chunk.code[offset + 2]]);
+    let target = if sign == 1 {
+        offset + 3 + jump as usize
+    } else {
+        offset + 3 - jump as usize
+    };
+    println!("{:<16} {:4} -> {}", name, offset, target);
+
+    offset + 3
+}
+
 fn disassemble_instruction(chunk: &Chunk, offset: usize) -> usize {
     print!("{offset:04} ");
     if offset > 0 && chunk.lines[offset] == chunk.lines[offset - 1] {
@@ -61,6 +73,8 @@ fn disassemble_instruction(chunk: &Chunk, offset: usize) -> usize {
         Ok(OpCode::Not) => simple_instruction("OP_NOT", offset),
         Ok(OpCode::Negate) => simple_instruction("OP_NEGATE", offset),
         Ok(OpCode::Print) => simple_instruction("OP_PRINT", offset),
+        Ok(OpCode::Jump) => jump_instruction("OP_JUMP", 1, chunk, offset),
+        Ok(OpCode::JumpIfFalse) => jump_instruction("OP_JUMP_IF_FALSE", 1, chunk, offset),
         Ok(OpCode::Return) => simple_instruction("OP_RETURN", offset),
         Err(_) => {
             println!("Unknown opcode {instruction}");
