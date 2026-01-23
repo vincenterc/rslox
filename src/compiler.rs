@@ -316,6 +316,15 @@ impl<'a> Parser<'a> {
         self.emit_bytes(OpCode::DefineGlobal.into(), global);
     }
 
+    fn and_(&mut self, _can_assign: bool) {
+        let end_jump = self.emit_jump(OpCode::JumpIfFalse.into());
+
+        self.emit_byte(OpCode::Pop.into());
+        self.parse_precedence(Precedence::And);
+
+        self.patch_jump(end_jump);
+    }
+
     fn binary(&mut self, _can_assign: bool) {
         let operator_type = self.previous.token_type;
         let rule = Self::get_rule(operator_type);
@@ -353,6 +362,17 @@ impl<'a> Parser<'a> {
     fn number(&mut self, _can_assign: bool) {
         let value: f64 = self.previous.lexeme.parse().unwrap();
         self.emit_constant(Value::Number(value));
+    }
+
+    fn or_(&mut self, _can_assign: bool) {
+        let else_jump = self.emit_jump(OpCode::JumpIfFalse.into());
+        let end_jump = self.emit_jump(OpCode::Jump.into());
+
+        self.patch_jump(else_jump);
+        self.emit_byte(OpCode::Pop.into());
+
+        self.parse_precedence(Precedence::Or);
+        self.patch_jump(end_jump);
     }
 
     fn string(&mut self, _can_assign: bool) {
@@ -534,8 +554,8 @@ impl<'a> Parser<'a> {
             },
             TokenType::And => ParseRule {
                 prefix: None,
-                infix: None,
-                precedence: Precedence::None,
+                infix: Some(Parser::and_),
+                precedence: Precedence::And,
             },
             TokenType::Class => ParseRule {
                 prefix: None,
@@ -574,8 +594,8 @@ impl<'a> Parser<'a> {
             },
             TokenType::Or => ParseRule {
                 prefix: None,
-                infix: None,
-                precedence: Precedence::None,
+                infix: Some(Parser::or_),
+                precedence: Precedence::Or,
             },
             TokenType::Print => ParseRule {
                 prefix: None,

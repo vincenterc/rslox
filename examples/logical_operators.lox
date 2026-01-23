@@ -1,0 +1,4 @@
+print nil and "yes";
+print "hi" and 2;
+print "hi" or 2;
+print nil or "yes";
