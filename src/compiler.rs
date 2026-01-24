@@ -194,7 +194,7 @@ impl<'a> Parser<'a> {
     }
 
     fn make_constant(&mut self, value: Value) -> u8 {
-        let constant = self.compiling_chunk.add_constant(value);
+        let constant = self.current_chunk().add_constant(value);
         if constant > u8::MAX as usize {
             self.error("Too many constants in one chunk.");
             return 0;
