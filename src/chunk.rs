@@ -27,6 +27,7 @@ pub(crate) enum OpCode {
     Print,
     Jump,
     JumpIfFalse,
+    Loop,
     Return,
 }
 

@@ -191,6 +191,10 @@ impl VM {
                         self.ip += offset;
                     }
                 }
+                Ok(OpCode::Loop) => {
+                    let offset = self.read_short();
+                    self.ip -= offset;
+                }
                 Ok(OpCode::Return) => {
                     // Exit interpreter.
                     return InterpretResult::Ok;
