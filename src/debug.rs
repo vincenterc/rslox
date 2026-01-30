@@ -85,13 +85,14 @@ fn disassemble_instruction(chunk: &Chunk, offset: usize) -> usize {
 }
 
 #[cfg(feature = "debug_trace_execution")]
-pub(crate) fn trace_execution(vm: &VM) {
+pub(crate) fn trace_execution(vm: &mut VM) {
     print!("          ");
     for slot in &vm.stack {
         print!("[ {slot} ]");
     }
     println!();
-    disassemble_instruction(vm.get_chunk(), vm.ip);
+    let frame = vm.get_frame();
+    disassemble_instruction(&frame.function.chunk, frame.ip);
 }
 
 #[cfg(not(feature = "debug_trace_execution"))]
@@ -100,8 +101,15 @@ pub(crate) fn trace_execution(_vm: &VM) {}
 
 #[cfg(feature = "debug_print_code")]
 pub(crate) fn print_code(parser: &Parser) {
+    let function = &parser.current_compiler.function;
     if !parser.had_error {
-        disassemble_chunk(parser.compiling_chunk, "code");
+        disassemble_chunk(
+            &function.chunk,
+            function
+                .name
+                .as_deref()
+                .map_or("<script>", |s| s.chars.as_str()),
+        );
     }
 }
 

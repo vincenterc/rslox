@@ -1,14 +1,28 @@
 use core::fmt;
 use std::rc::Rc;
+
+use crate::chunk::Chunk;
 // use std::hash::{DefaultHasher, Hash, Hasher};
 
 pub(crate) enum Obj {
+    Function(Rc<ObjFunction>),
     String(Rc<ObjString>),
 }
 
 impl Obj {
+    pub(crate) fn is_function(&self) -> bool {
+        matches!(self, Obj::Function(_))
+    }
+
     pub(crate) fn is_string(&self) -> bool {
         matches!(self, Obj::String(_))
+    }
+
+    pub(crate) fn as_function(&self) -> Rc<ObjFunction> {
+        let Obj::Function(f) = self else {
+            panic!("Object is not a function.")
+        };
+        f.clone()
     }
 
     pub(crate) fn as_string(&self) -> Rc<ObjString> {
@@ -30,6 +44,7 @@ impl PartialEq for Obj {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (Obj::String(a), Obj::String(b)) => Rc::ptr_eq(a, b),
+            _ => false,
         }
     }
 }
@@ -37,7 +52,30 @@ impl PartialEq for Obj {
 impl fmt::Display for Obj {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Obj::Function(fun) => {
+                if let Some(s) = &fun.name {
+                    write!(f, "<fn {}>", s.chars)
+                } else {
+                    write!(f, "<script>")
+                }
+            }
             Obj::String(s) => write!(f, "{}", s.chars),
+        }
+    }
+}
+
+pub(crate) struct ObjFunction {
+    arity: usize,
+    pub(crate) chunk: Chunk,
+    pub(crate) name: Option<Rc<ObjString>>,
+}
+
+impl ObjFunction {
+    pub(crate) fn new() -> Self {
+        Self {
+            arity: 0,
+            name: None,
+            chunk: Chunk::new(),
         }
     }
 }

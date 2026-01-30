@@ -3,13 +3,13 @@ use std::rc::Rc;
 use crate::{
     chunk::{Chunk, OpCode},
     debug::print_code,
-    object::Obj,
+    object::{Obj, ObjFunction},
     scanner::{Scanner, Token, TokenType},
     table::StringTable,
     value::Value,
 };
 
-const UINT8_COUNT: usize = (u8::MAX as usize) + 1;
+pub(crate) const UINT8_COUNT: usize = (u8::MAX as usize) + 1;
 
 #[repr(u8)]
 #[derive(Debug, PartialEq, PartialOrd)]
@@ -47,15 +47,36 @@ struct Local<'a> {
     depth: i32,
 }
 
-struct Compiler<'a> {
+pub(crate) enum FunctionType {
+    Function,
+    Script,
+}
+
+pub(crate) struct Compiler<'a> {
+    pub(crate) function: ObjFunction,
+    function_type: FunctionType,
+
     locals: Vec<Local<'a>>,
     scope_depth: i32,
 }
 
 impl<'a> Compiler<'a> {
-    fn new() -> Self {
+    fn new(function_type: FunctionType) -> Self {
+        let local = Local {
+            name: Token {
+                token_type: TokenType::Fun,
+                lexeme: "",
+                line: 0,
+            },
+            depth: 0,
+        };
+        let mut locals = Vec::with_capacity(UINT8_COUNT);
+        locals.push(local);
+
         Self {
-            locals: Vec::with_capacity(UINT8_COUNT),
+            function: ObjFunction::new(),
+            function_type,
+            locals,
             scope_depth: 0,
         }
     }
@@ -63,8 +84,7 @@ impl<'a> Compiler<'a> {
 
 pub(crate) struct Parser<'a> {
     scanner: Scanner<'a>,
-    current_compiler: Compiler<'a>,
-    pub(crate) compiling_chunk: &'a mut Chunk,
+    pub(crate) current_compiler: Compiler<'a>,
     current: Token<'a>,
     previous: Token<'a>,
     pub(crate) had_error: bool,
@@ -73,11 +93,14 @@ pub(crate) struct Parser<'a> {
 }
 
 impl<'a> Parser<'a> {
-    pub(crate) fn new(source: &'a str, chunk: &'a mut Chunk, strings: &'a mut StringTable) -> Self {
+    pub(crate) fn new(
+        source: &'a str,
+        function_type: FunctionType,
+        strings: &'a mut StringTable,
+    ) -> Self {
         Self {
             scanner: Scanner::new(source),
-            current_compiler: Compiler::new(),
-            compiling_chunk: chunk,
+            current_compiler: Compiler::new(function_type),
             current: Token::default(),
             previous: Token::default(),
             had_error: false,
@@ -87,7 +110,7 @@ impl<'a> Parser<'a> {
     }
 
     fn current_chunk(&mut self) -> &mut Chunk {
-        self.compiling_chunk
+        &mut self.current_compiler.function.chunk
     }
 
     fn error_at(&mut self, is_current: bool, message: &str) {
@@ -224,9 +247,12 @@ impl<'a> Parser<'a> {
         self.current_chunk().code[offset + 1] = low;
     }
 
-    fn end_compiler(&mut self) {
+    fn end_compiler(mut self) -> ObjFunction {
         self.emit_return();
-        print_code(self);
+
+        print_code(&self);
+
+        self.current_compiler.function
     }
 
     fn begin_scope(&mut self) {
@@ -827,14 +853,15 @@ impl<'a> Parser<'a> {
         }
     }
 
-    pub(crate) fn compile(&mut self) -> bool {
+    pub(crate) fn compile(mut self) -> Option<Rc<ObjFunction>> {
         self.advance();
 
         while !self.match_token(TokenType::Eof) {
             self.declaration();
         }
 
-        self.end_compiler();
-        !self.had_error
+        let had_error = self.had_error;
+        let function = self.end_compiler();
+        (!had_error).then_some(Rc::new(function))
     }
 }

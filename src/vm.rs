@@ -1,19 +1,26 @@
 use std::{fmt::Arguments, rc::Rc};
 
 use crate::{
-    chunk::{Chunk, OpCode},
-    compiler::Parser,
+    chunk::OpCode,
+    compiler::{FunctionType, Parser, UINT8_COUNT},
     debug::trace_execution,
-    object::{Obj, ObjString},
+    object::{Obj, ObjFunction, ObjString},
     table::{StringTable, Table},
     value::Value,
 };
 
-const STACK_MAX: usize = 256;
+const FRAMES_MAX: usize = 64;
+const STACK_MAX: usize = FRAMES_MAX * UINT8_COUNT;
+
+pub(crate) struct CallFrame {
+    pub(crate) function: Rc<ObjFunction>,
+    pub(crate) ip: usize,
+    slots: usize,
+}
 
 pub(crate) struct VM {
-    pub(crate) chunk: Option<Chunk>,
-    pub(crate) ip: usize,
+    frames: Vec<CallFrame>,
+
     pub(crate) stack: Vec<Value>,
     globals: Table,
     strings: StringTable,
@@ -28,8 +35,7 @@ pub(crate) enum InterpretResult {
 impl VM {
     pub(crate) fn new() -> Self {
         Self {
-            chunk: None,
-            ip: 0,
+            frames: Vec::with_capacity(FRAMES_MAX),
             stack: Vec::with_capacity(STACK_MAX),
             globals: Table::new(),
             strings: StringTable::new(),
@@ -38,16 +44,16 @@ impl VM {
 
     fn reset_stack(&mut self) {
         self.stack.clear();
+        self.frames.clear();
     }
 
     fn runtime_error(&mut self, message: Arguments) {
         eprintln!("{}", message);
 
-        if let Some(chunk) = &self.chunk {
-            let instruction = self.ip - 1;
-            let line = chunk.lines[instruction];
-            eprintln!("[line {}] in script", line);
-        }
+        let frame = self.frames.last().expect("No call frame.");
+        let instruction = frame.ip - 1;
+        let line = frame.function.chunk.lines[instruction];
+        eprintln!("[line {}] in script", line);
 
         self.reset_stack();
     }
@@ -81,10 +87,14 @@ impl VM {
         loop {
             trace_execution(self);
 
-            let instruction = self.read_byte();
+            let instruction = {
+                let frame = self.get_frame();
+                Self::read_byte(frame)
+            };
             match OpCode::try_from(instruction) {
                 Ok(OpCode::Constant) => {
-                    let constant = self.read_constant();
+                    let frame = self.get_frame();
+                    let constant = Self::read_constant(frame);
                     self.push(constant);
                 }
                 Ok(OpCode::Nil) => self.push(Value::Nil),
@@ -94,28 +104,35 @@ impl VM {
                     self.pop();
                 }
                 Ok(OpCode::GetLocal) => {
-                    let slot = self.read_byte();
-                    self.push(self.stack[slot as usize].clone());
+                    let frame = self.get_frame();
+                    let start = frame.slots;
+                    let offset = Self::read_byte(frame);
+                    self.push(self.stack[start + offset as usize].clone());
                 }
                 Ok(OpCode::SetLocal) => {
-                    let slot = self.read_byte();
-                    self.stack[slot as usize] = self.peek(0);
+                    let frame = self.get_frame();
+                    let start = frame.slots;
+                    let offset = Self::read_byte(frame);
+                    self.stack[start + offset as usize] = self.peek(0);
                 }
                 Ok(OpCode::GetGlobal) => {
-                    let name = self.read_string();
+                    let frame = self.get_frame();
+                    let name = Self::read_string(frame);
                     let Some(value) = self.globals.get(&name) else {
-                        self.runtime_error(format_args!("Undefined variable '{}'", name.chars));
+                        self.runtime_error(format_args!("Undefined variable '{}'.", name.chars));
                         return InterpretResult::RuntimeError;
                     };
                     self.push(value);
                 }
                 Ok(OpCode::DefineGlobal) => {
-                    let name = self.read_string();
+                    let frame = self.get_frame();
+                    let name = Self::read_string(frame);
                     self.globals.set(name, self.peek(0));
                     self.pop();
                 }
                 Ok(OpCode::SetGlobal) => {
-                    let name = self.read_string();
+                    let frame = self.get_frame();
+                    let name = Self::read_string(frame);
                     if self.globals.set(name.clone(), self.peek(0)) {
                         self.globals.delete(&name);
                         self.runtime_error(format_args!("Undefined variable '{}'.", name.chars));
@@ -182,18 +199,22 @@ impl VM {
                     println!("{}", self.pop());
                 }
                 Ok(OpCode::Jump) => {
-                    let offset = self.read_short();
-                    self.ip += offset;
+                    let frame = self.get_frame();
+                    let offset = Self::read_short(frame);
+                    frame.ip += offset;
                 }
                 Ok(OpCode::JumpIfFalse) => {
-                    let offset = self.read_short();
-                    if Self::is_falsey(self.peek(0)) {
-                        self.ip += offset;
+                    let value = self.peek(0);
+                    let frame = self.get_frame();
+                    let offset = Self::read_short(frame);
+                    if Self::is_falsey(value) {
+                        frame.ip += offset;
                     }
                 }
                 Ok(OpCode::Loop) => {
-                    let offset = self.read_short();
-                    self.ip -= offset;
+                    let frame = self.get_frame();
+                    let offset = Self::read_short(frame);
+                    frame.ip -= offset;
                 }
                 Ok(OpCode::Return) => {
                     // Exit interpreter.
@@ -207,42 +228,45 @@ impl VM {
     }
 
     pub(crate) fn interpret(&mut self, source: &str) -> InterpretResult {
-        let mut chunk = Chunk::new();
-        let mut parser = Parser::new(source, &mut chunk, &mut self.strings);
-
-        if !parser.compile() {
+        let parser = Parser::new(source, FunctionType::Script, &mut self.strings);
+        let Some(function) = parser.compile() else {
             return InterpretResult::CompileError;
-        }
+        };
 
-        self.chunk = Some(chunk);
-        self.ip = 0;
+        self.push(Value::Obj(Rc::new(Obj::Function(function.clone()))));
+        let frame = CallFrame {
+            function,
+            ip: 0,
+            slots: 0,
+        };
+        self.frames.push(frame);
 
         self.run()
     }
 
-    fn read_byte(&mut self) -> u8 {
-        let byte = self.get_chunk().code[self.ip];
-        self.ip += 1;
+    fn read_byte(frame: &mut CallFrame) -> u8 {
+        let byte = frame.function.chunk.code[frame.ip];
+        frame.ip += 1;
         byte
     }
 
-    fn read_constant(&mut self) -> Value {
-        let index = self.read_byte() as usize;
-        self.get_chunk().constants.values[index].clone()
-    }
-
-    fn read_short(&mut self) -> usize {
-        self.ip += 2;
-        let chunk = self.get_chunk();
-        let high = chunk.code[self.ip - 2];
-        let low = chunk.code[self.ip - 1];
+    fn read_short(frame: &mut CallFrame) -> usize {
+        frame.ip += 2;
+        let chunk = &frame.function.chunk;
+        let high = chunk.code[frame.ip - 2];
+        let low = chunk.code[frame.ip - 1];
         // let offset = (high as u16) << 8 | low as u16;
         // offset as usize
         u16::from_be_bytes([high, low]) as usize
     }
 
-    fn read_string(&mut self) -> Rc<ObjString> {
-        let value = self.read_constant();
+    fn read_constant(frame: &mut CallFrame) -> Value {
+        let index = Self::read_byte(frame) as usize;
+        frame.function.chunk.constants.values[index].clone()
+    }
+
+    fn read_string(frame: &mut CallFrame) -> Rc<ObjString> {
+        let value = Self::read_constant(frame);
         value.as_string()
     }
 
@@ -260,7 +284,8 @@ impl VM {
         return true;
     }
 
-    pub(crate) fn get_chunk(&self) -> &Chunk {
-        self.chunk.as_ref().expect("No chunk loaded!")
+    #[inline]
+    pub(crate) fn get_frame(&mut self) -> &mut CallFrame {
+        self.frames.last_mut().expect("No call frame.")
     }
 }
