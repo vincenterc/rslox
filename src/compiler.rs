@@ -84,7 +84,7 @@ impl<'a> Compiler<'a> {
 
 pub(crate) struct Parser<'a> {
     scanner: Scanner<'a>,
-    pub(crate) current_compiler: Compiler<'a>,
+    pub(crate) current_compiler: Option<Compiler<'a>>,
     current: Token<'a>,
     previous: Token<'a>,
     pub(crate) had_error: bool,
@@ -93,14 +93,10 @@ pub(crate) struct Parser<'a> {
 }
 
 impl<'a> Parser<'a> {
-    pub(crate) fn new(
-        source: &'a str,
-        function_type: FunctionType,
-        strings: &'a mut StringTable,
-    ) -> Self {
+    pub(crate) fn new(source: &'a str, strings: &'a mut StringTable) -> Self {
         Self {
             scanner: Scanner::new(source),
-            current_compiler: Compiler::new(function_type),
+            current_compiler: None,
             current: Token::default(),
             previous: Token::default(),
             had_error: false,
@@ -110,7 +106,7 @@ impl<'a> Parser<'a> {
     }
 
     fn current_chunk(&mut self) -> &mut Chunk {
-        &mut self.current_compiler.function.chunk
+        &mut self.current_compiler.as_mut().unwrap().function.chunk
     }
 
     fn error_at(&mut self, is_current: bool, message: &str) {
@@ -252,22 +248,24 @@ impl<'a> Parser<'a> {
 
         print_code(&self);
 
-        self.current_compiler.function
+        self.current_compiler.unwrap().function
     }
 
     fn begin_scope(&mut self) {
-        self.current_compiler.scope_depth += 1;
+        self.current_compiler.as_mut().unwrap().scope_depth += 1;
     }
 
     fn end_scope(&mut self) {
-        self.current_compiler.scope_depth -= 1;
+        self.current_compiler.as_mut().unwrap().scope_depth -= 1;
 
-        while self.current_compiler.locals.len() > 0
-            && self.current_compiler.locals[self.current_compiler.locals.len() - 1].depth
-                > self.current_compiler.scope_depth
+        while self.current_compiler.as_ref().unwrap().locals.len() > 0
+            && self.current_compiler.as_ref().unwrap().locals
+                [self.current_compiler.as_ref().unwrap().locals.len() - 1]
+                .depth
+                > self.current_compiler.as_ref().unwrap().scope_depth
         {
             self.emit_byte(OpCode::Pop.into());
-            self.current_compiler.locals.pop();
+            self.current_compiler.as_mut().unwrap().locals.pop();
         }
     }
 
@@ -283,6 +281,8 @@ impl<'a> Parser<'a> {
     fn resolve_local(&mut self, name: &str) -> Option<usize> {
         let result = self
             .current_compiler
+            .as_ref()
+            .unwrap()
             .locals
             .iter()
             .enumerate()
@@ -299,23 +299,29 @@ impl<'a> Parser<'a> {
     }
 
     fn add_local(&mut self, name: Token<'a>) {
-        if self.current_compiler.locals.len() == UINT8_COUNT {
+        if self.current_compiler.as_ref().unwrap().locals.len() == UINT8_COUNT {
             self.error("Too many local variables in function.");
             return;
         }
 
-        self.current_compiler.locals.push(Local { name, depth: -1 });
+        self.current_compiler
+            .as_mut()
+            .unwrap()
+            .locals
+            .push(Local { name, depth: -1 });
     }
 
     fn declare_variable(&mut self) {
-        if self.current_compiler.scope_depth == 0 {
+        if self.current_compiler.as_ref().unwrap().scope_depth == 0 {
             return;
         }
 
         let name = self.previous.clone();
         let mut has_existed = false;
-        for local in self.current_compiler.locals.iter().rev() {
-            if local.depth != -1 && local.depth < self.current_compiler.scope_depth {
+        for local in self.current_compiler.as_ref().unwrap().locals.iter().rev() {
+            if local.depth != -1
+                && local.depth < self.current_compiler.as_ref().unwrap().scope_depth
+            {
                 break;
             }
 
@@ -334,7 +340,7 @@ impl<'a> Parser<'a> {
         self.consume(TokenType::Identifier, error_message);
 
         self.declare_variable();
-        if self.current_compiler.scope_depth > 0 {
+        if self.current_compiler.as_ref().unwrap().scope_depth > 0 {
             return 0;
         }
 
@@ -342,12 +348,13 @@ impl<'a> Parser<'a> {
     }
 
     fn mark_initialized(&mut self) {
-        let index = self.current_compiler.locals.len() - 1;
-        self.current_compiler.locals[index].depth = self.current_compiler.scope_depth;
+        let index = self.current_compiler.as_ref().unwrap().locals.len() - 1;
+        self.current_compiler.as_mut().unwrap().locals[index].depth =
+            self.current_compiler.as_ref().unwrap().scope_depth;
     }
 
     fn define_variable(&mut self, global: u8) {
-        if self.current_compiler.scope_depth > 0 {
+        if self.current_compiler.as_ref().unwrap().scope_depth > 0 {
             self.mark_initialized();
             return;
         }

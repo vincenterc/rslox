@@ -228,7 +228,7 @@ impl VM {
     }
 
     pub(crate) fn interpret(&mut self, source: &str) -> InterpretResult {
-        let parser = Parser::new(source, FunctionType::Script, &mut self.strings);
+        let parser = Parser::new(source, &mut self.strings);
         let Some(function) = parser.compile() else {
             return InterpretResult::CompileError;
         };
