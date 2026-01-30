@@ -243,6 +243,10 @@ impl<'a> Parser<'a> {
         self.current_chunk().code[offset + 1] = low;
     }
 
+    fn init_compiler(&mut self, function_type: FunctionType) {
+        self.current_compiler = Some(Compiler::new(function_type));
+    }
+
     fn end_compiler(mut self) -> ObjFunction {
         self.emit_return();
 
@@ -861,6 +865,8 @@ impl<'a> Parser<'a> {
     }
 
     pub(crate) fn compile(mut self) -> Option<Rc<ObjFunction>> {
+        self.init_compiler(FunctionType::Script);
+
         self.advance();
 
         while !self.match_token(TokenType::Eof) {
