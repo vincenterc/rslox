@@ -65,16 +65,16 @@ impl fmt::Display for Obj {
 }
 
 pub(crate) struct ObjFunction {
-    arity: usize,
+    pub(crate) arity: usize,
     pub(crate) chunk: Chunk,
     pub(crate) name: Option<Rc<ObjString>>,
 }
 
 impl ObjFunction {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(name: Option<Rc<ObjString>>) -> Self {
         Self {
             arity: 0,
-            name: None,
+            name,
             chunk: Chunk::new(),
         }
     }

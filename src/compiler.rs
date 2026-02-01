@@ -3,7 +3,7 @@ use std::rc::Rc;
 use crate::{
     chunk::{Chunk, OpCode},
     debug::print_code,
-    object::{Obj, ObjFunction},
+    object::{Obj, ObjFunction, ObjString},
     scanner::{Scanner, Token, TokenType},
     table::StringTable,
     value::Value,
@@ -47,13 +47,14 @@ struct Local<'a> {
     depth: i32,
 }
 
+#[derive(PartialEq)]
 pub(crate) enum FunctionType {
     Function,
     Script,
 }
 
 pub(crate) struct Compiler<'a> {
-    pub(crate) function: ObjFunction,
+    pub(crate) function: Option<ObjFunction>,
     function_type: FunctionType,
 
     locals: Vec<Local<'a>>,
@@ -61,7 +62,7 @@ pub(crate) struct Compiler<'a> {
 }
 
 impl<'a> Compiler<'a> {
-    fn new(function_type: FunctionType) -> Self {
+    fn new(function_type: FunctionType, name: Option<Rc<ObjString>>) -> Self {
         let local = Local {
             name: Token {
                 token_type: TokenType::Fun,
@@ -74,7 +75,7 @@ impl<'a> Compiler<'a> {
         locals.push(local);
 
         Self {
-            function: ObjFunction::new(),
+            function: Some(ObjFunction::new(name)),
             function_type,
             locals,
             scope_depth: 0,
@@ -84,7 +85,7 @@ impl<'a> Compiler<'a> {
 
 pub(crate) struct Parser<'a> {
     scanner: Scanner<'a>,
-    pub(crate) current_compiler: Option<Compiler<'a>>,
+    compilers: Vec<Compiler<'a>>,
     current: Token<'a>,
     previous: Token<'a>,
     pub(crate) had_error: bool,
@@ -96,7 +97,7 @@ impl<'a> Parser<'a> {
     pub(crate) fn new(source: &'a str, strings: &'a mut StringTable) -> Self {
         Self {
             scanner: Scanner::new(source),
-            current_compiler: None,
+            compilers: Vec::new(),
             current: Token::default(),
             previous: Token::default(),
             had_error: false,
@@ -105,8 +106,18 @@ impl<'a> Parser<'a> {
         }
     }
 
+    #[inline]
+    pub(crate) fn current_compiler(&self) -> &Compiler<'a> {
+        self.compilers.last().expect("No compiler.")
+    }
+
+    #[inline]
+    fn current_compiler_mut(&mut self) -> &mut Compiler<'a> {
+        self.compilers.last_mut().expect("No compiler.")
+    }
+
     fn current_chunk(&mut self) -> &mut Chunk {
-        &mut self.current_compiler.as_mut().unwrap().function.chunk
+        &mut self.current_compiler_mut().function.as_mut().unwrap().chunk
     }
 
     fn error_at(&mut self, is_current: bool, message: &str) {
@@ -244,32 +255,37 @@ impl<'a> Parser<'a> {
     }
 
     fn init_compiler(&mut self, function_type: FunctionType) {
-        self.current_compiler = Some(Compiler::new(function_type));
+        let name = if function_type != FunctionType::Script {
+            Some(self.strings.copy(self.previous.lexeme))
+        } else {
+            None
+        };
+        self.compilers.push(Compiler::new(function_type, name));
     }
 
-    fn end_compiler(mut self) -> ObjFunction {
+    fn end_compiler(&mut self) -> ObjFunction {
         self.emit_return();
 
         print_code(&self);
 
-        self.current_compiler.unwrap().function
+        let function = self.current_compiler_mut().function.take().unwrap();
+        self.compilers.pop();
+        return function;
     }
 
     fn begin_scope(&mut self) {
-        self.current_compiler.as_mut().unwrap().scope_depth += 1;
+        self.current_compiler_mut().scope_depth += 1;
     }
 
     fn end_scope(&mut self) {
-        self.current_compiler.as_mut().unwrap().scope_depth -= 1;
+        self.current_compiler_mut().scope_depth -= 1;
 
-        while self.current_compiler.as_ref().unwrap().locals.len() > 0
-            && self.current_compiler.as_ref().unwrap().locals
-                [self.current_compiler.as_ref().unwrap().locals.len() - 1]
-                .depth
-                > self.current_compiler.as_ref().unwrap().scope_depth
+        while self.current_compiler().locals.len() > 0
+            && self.current_compiler().locals.last().unwrap().depth
+                > self.current_compiler().scope_depth
         {
             self.emit_byte(OpCode::Pop.into());
-            self.current_compiler.as_mut().unwrap().locals.pop();
+            self.current_compiler_mut().locals.pop();
         }
     }
 
@@ -284,9 +300,7 @@ impl<'a> Parser<'a> {
 
     fn resolve_local(&mut self, name: &str) -> Option<usize> {
         let result = self
-            .current_compiler
-            .as_ref()
-            .unwrap()
+            .current_compiler()
             .locals
             .iter()
             .enumerate()
@@ -303,29 +317,25 @@ impl<'a> Parser<'a> {
     }
 
     fn add_local(&mut self, name: Token<'a>) {
-        if self.current_compiler.as_ref().unwrap().locals.len() == UINT8_COUNT {
+        if self.current_compiler().locals.len() == UINT8_COUNT {
             self.error("Too many local variables in function.");
             return;
         }
 
-        self.current_compiler
-            .as_mut()
-            .unwrap()
+        self.current_compiler_mut()
             .locals
             .push(Local { name, depth: -1 });
     }
 
     fn declare_variable(&mut self) {
-        if self.current_compiler.as_ref().unwrap().scope_depth == 0 {
+        if self.current_compiler().scope_depth == 0 {
             return;
         }
 
         let name = self.previous.clone();
         let mut has_existed = false;
-        for local in self.current_compiler.as_ref().unwrap().locals.iter().rev() {
-            if local.depth != -1
-                && local.depth < self.current_compiler.as_ref().unwrap().scope_depth
-            {
+        for local in self.current_compiler().locals.iter().rev() {
+            if local.depth != -1 && local.depth < self.current_compiler().scope_depth {
                 break;
             }
 
@@ -344,7 +354,7 @@ impl<'a> Parser<'a> {
         self.consume(TokenType::Identifier, error_message);
 
         self.declare_variable();
-        if self.current_compiler.as_ref().unwrap().scope_depth > 0 {
+        if self.current_compiler().scope_depth > 0 {
             return 0;
         }
 
@@ -352,13 +362,15 @@ impl<'a> Parser<'a> {
     }
 
     fn mark_initialized(&mut self) {
-        let index = self.current_compiler.as_ref().unwrap().locals.len() - 1;
-        self.current_compiler.as_mut().unwrap().locals[index].depth =
-            self.current_compiler.as_ref().unwrap().scope_depth;
+        if self.current_compiler().scope_depth == 0 {
+            return;
+        }
+        let index = self.current_compiler().locals.len() - 1;
+        self.current_compiler_mut().locals[index].depth = self.current_compiler().scope_depth;
     }
 
     fn define_variable(&mut self, global: u8) {
-        if self.current_compiler.as_ref().unwrap().scope_depth > 0 {
+        if self.current_compiler().scope_depth > 0 {
             self.mark_initialized();
             return;
         }
@@ -707,6 +719,41 @@ impl<'a> Parser<'a> {
         self.consume(TokenType::RightBrace, "Expect '}' after block.");
     }
 
+    fn function(&mut self, function_type: FunctionType) {
+        self.init_compiler(function_type);
+        self.begin_scope();
+
+        self.consume(TokenType::LeftParen, "Expect '(' after function name.");
+        if !self.check(TokenType::RightParen) {
+            loop {
+                self.current_compiler_mut().function.as_mut().unwrap().arity += 1;
+                if self.current_compiler().function.as_ref().unwrap().arity > 255 {
+                    self.error_at_current("Can't have more than 255 parameters.");
+                }
+                let constant = self.parse_variable("Expect parameter name.");
+                self.define_variable(constant);
+
+                if !self.match_token(TokenType::Comma) {
+                    break;
+                }
+            }
+        }
+        self.consume(TokenType::RightParen, "Expect ')' after parameters.");
+        self.consume(TokenType::LeftBrace, "Expect '{' before function body.");
+        self.block();
+
+        let function = self.end_compiler();
+        let constant = self.make_constant(Value::Obj(Rc::new(Obj::Function(Rc::new(function)))));
+        self.emit_bytes(OpCode::Constant.into(), constant);
+    }
+
+    fn fun_declaration(&mut self) {
+        let global = self.parse_variable("Expect function name.");
+        self.mark_initialized();
+        self.function(FunctionType::Function);
+        self.define_variable(global);
+    }
+
     fn var_declaration(&mut self) {
         let global = self.parse_variable("Expect variable name.");
 
@@ -835,7 +882,9 @@ impl<'a> Parser<'a> {
     }
 
     fn declaration(&mut self) {
-        if self.match_token(TokenType::Var) {
+        if self.match_token(TokenType::Fun) {
+            self.fun_declaration();
+        } else if self.match_token(TokenType::Var) {
             self.var_declaration();
         } else {
             self.statement();
