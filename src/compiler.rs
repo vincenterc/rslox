@@ -220,6 +220,7 @@ impl<'a> Parser<'a> {
     }
 
     fn emit_return(&mut self) {
+        self.emit_byte(OpCode::Nil.into());
         self.emit_byte(OpCode::Return.into());
     }
 
@@ -378,6 +379,25 @@ impl<'a> Parser<'a> {
         self.emit_bytes(OpCode::DefineGlobal.into(), global);
     }
 
+    fn argument_list(&mut self) -> u8 {
+        let mut arg_count: u8 = 0;
+        if !self.check(TokenType::RightParen) {
+            loop {
+                self.expression();
+                if arg_count == 255 {
+                    self.error("Can't have more than 255 arguments.");
+                }
+                arg_count += 1;
+
+                if !self.match_token(TokenType::Comma) {
+                    break;
+                }
+            }
+        }
+        self.consume(TokenType::RightParen, "Expect ')' after arguments.");
+        arg_count
+    }
+
     fn and_(&mut self, _can_assign: bool) {
         let end_jump = self.emit_jump(OpCode::JumpIfFalse.into());
 
@@ -405,6 +425,11 @@ impl<'a> Parser<'a> {
             TokenType::Slash => self.emit_byte(OpCode::Divide.into()),
             _ => return, // Unreachable.
         }
+    }
+
+    fn call(&mut self, _can_assign: bool) {
+        let arg_count = self.argument_list();
+        self.emit_bytes(OpCode::Call.into(), arg_count);
     }
 
     fn literal(&mut self, _can_assign: bool) {
@@ -506,8 +531,8 @@ impl<'a> Parser<'a> {
         match token_type {
             TokenType::LeftParen => ParseRule {
                 prefix: Some(Parser::grouping),
-                infix: None,
-                precedence: Precedence::None,
+                infix: Some(Parser::call),
+                precedence: Precedence::Call,
             },
             TokenType::RightParen => ParseRule {
                 prefix: None,

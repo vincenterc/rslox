@@ -76,6 +76,7 @@ fn disassemble_instruction(chunk: &Chunk, offset: usize) -> usize {
         Ok(OpCode::Jump) => jump_instruction("OP_JUMP", 1, chunk, offset),
         Ok(OpCode::JumpIfFalse) => jump_instruction("OP_JUMP_IF_FALSE", 1, chunk, offset),
         Ok(OpCode::Loop) => jump_instruction("OP_LOOP", -1, chunk, offset),
+        Ok(OpCode::Call) => byte_instruction("OP_CALL", chunk, offset),
         Ok(OpCode::Return) => simple_instruction("OP_RETURN", offset),
         Err(_) => {
             println!("Unknown opcode {instruction}");

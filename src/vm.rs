@@ -2,7 +2,7 @@ use std::{fmt::Arguments, rc::Rc};
 
 use crate::{
     chunk::OpCode,
-    compiler::{FunctionType, Parser, UINT8_COUNT},
+    compiler::{Parser, UINT8_COUNT},
     debug::trace_execution,
     object::{Obj, ObjFunction, ObjString},
     table::{StringTable, Table},
@@ -48,12 +48,19 @@ impl VM {
     }
 
     fn runtime_error(&mut self, message: Arguments) {
+        //TODO Arguments -> &str
         eprintln!("{}", message);
 
-        let frame = self.frames.last().expect("No call frame.");
-        let instruction = frame.ip - 1;
-        let line = frame.function.chunk.lines[instruction];
-        eprintln!("[line {}] in script", line);
+        for frame in self.frames.iter().rev() {
+            let function = &frame.function;
+            // let instruction = frame.ip - 1;
+            let instruction = frame.ip.saturating_sub(1);
+            eprint!("[line {}] in ", function.chunk.lines[instruction]);
+            match &function.name {
+                None => eprintln!("script"),
+                Some(s) => eprintln!("{}()", s.chars),
+            }
+        }
 
         self.reset_stack();
     }
@@ -68,6 +75,54 @@ impl VM {
 
     fn peek(&self, distance: usize) -> Value {
         self.stack[self.stack.len() - 1 - distance].clone()
+    }
+
+    fn call(&mut self, function: Rc<ObjFunction>, arg_count: usize) -> bool {
+        if arg_count != function.arity {
+            self.runtime_error(format_args!(
+                "Expected {} arguments but got {}.",
+                function.arity, arg_count
+            ));
+            return false;
+        }
+
+        if self.frames.len() == FRAMES_MAX {
+            self.runtime_error(format_args!("Stack overflow."));
+            return false;
+        }
+
+        // let slots = self.stack.len() - 1 - arg_count;
+        let slots = self
+            .stack
+            .len()
+            .checked_sub(1)
+            .and_then(|s| s.checked_sub(arg_count))
+            .expect("Stack underflow: not enough values on stack for call.");
+        let frame = CallFrame {
+            function,
+            ip: 0,
+            slots,
+        };
+        self.frames.push(frame);
+        true
+    }
+
+    fn call_value(&mut self, callee: Value, arg_count: usize) -> bool {
+        match callee {
+            Value::Obj(obj) => match obj.as_ref() {
+                Obj::Function(function) => {
+                    return self.call(function.clone(), arg_count);
+                }
+                _ => {
+                    self.runtime_error(format_args!("Can only call functions and classes."));
+                    false
+                }
+            },
+            _ => {
+                self.runtime_error(format_args!("Can only call functions and classes."));
+                false
+            }
+        }
     }
 
     fn is_falsey(value: Value) -> bool {
@@ -216,9 +271,23 @@ impl VM {
                     let offset = Self::read_short(frame);
                     frame.ip -= offset;
                 }
+                Ok(OpCode::Call) => {
+                    let frame = self.get_frame();
+                    let arg_count = Self::read_byte(frame) as usize;
+                    if !self.call_value(self.peek(arg_count), arg_count) {
+                        return InterpretResult::RuntimeError;
+                    }
+                }
                 Ok(OpCode::Return) => {
-                    // Exit interpreter.
-                    return InterpretResult::Ok;
+                    let result = self.pop();
+                    let frame = self.frames.pop().expect("No frame to return from.");
+                    if self.frames.is_empty() {
+                        self.pop();
+                        return InterpretResult::Ok;
+                    }
+
+                    self.stack.truncate(frame.slots);
+                    self.push(result);
                 }
                 Err(_) => {
                     todo!()
@@ -234,12 +303,7 @@ impl VM {
         };
 
         self.push(Value::Obj(Rc::new(Obj::Function(function.clone()))));
-        let frame = CallFrame {
-            function,
-            ip: 0,
-            slots: 0,
-        };
-        self.frames.push(frame);
+        self.call(function, 0);
 
         self.run()
     }
