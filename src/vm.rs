@@ -1,4 +1,4 @@
-use std::{fmt::Arguments, rc::Rc, sync::OnceLock, time::Instant};
+use std::{rc::Rc, sync::OnceLock, time::Instant};
 
 use crate::{
     chunk::OpCode,
@@ -51,8 +51,7 @@ impl VM {
         self.frames.clear();
     }
 
-    fn runtime_error(&mut self, message: Arguments) {
-        //TODO Arguments -> &str
+    fn runtime_error(&mut self, message: &str) {
         eprintln!("{}", message);
 
         for frame in self.frames.iter().rev() {
@@ -94,7 +93,7 @@ impl VM {
 
     fn call(&mut self, function: Rc<ObjFunction>, arg_count: usize) -> bool {
         if arg_count != function.arity {
-            self.runtime_error(format_args!(
+            self.runtime_error(&format!(
                 "Expected {} arguments but got {}.",
                 function.arity, arg_count
             ));
@@ -102,7 +101,7 @@ impl VM {
         }
 
         if self.frames.len() == FRAMES_MAX {
-            self.runtime_error(format_args!("Stack overflow."));
+            self.runtime_error(&format!("Stack overflow."));
             return false;
         }
 
@@ -136,12 +135,12 @@ impl VM {
                     true
                 }
                 _ => {
-                    self.runtime_error(format_args!("Can only call functions and classes."));
+                    self.runtime_error(&format!("Can only call functions and classes."));
                     false
                 }
             },
             _ => {
-                self.runtime_error(format_args!("Can only call functions and classes."));
+                self.runtime_error(&format!("Can only call functions and classes."));
                 false
             }
         }
@@ -196,7 +195,7 @@ impl VM {
                     let frame = self.get_frame();
                     let name = Self::read_string(frame);
                     let Some(value) = self.globals.get(&name) else {
-                        self.runtime_error(format_args!("Undefined variable '{}'.", name.chars));
+                        self.runtime_error(&format!("Undefined variable '{}'.", name.chars));
                         return InterpretResult::RuntimeError;
                     };
                     self.push(value);
@@ -212,7 +211,7 @@ impl VM {
                     let name = Self::read_string(frame);
                     if self.globals.set(name.clone(), self.peek(0)) {
                         self.globals.delete(&name);
-                        self.runtime_error(format_args!("Undefined variable '{}'.", name.chars));
+                        self.runtime_error(&format!("Undefined variable '{}'.", name.chars));
                         return InterpretResult::RuntimeError;
                     }
                 }
@@ -239,7 +238,7 @@ impl VM {
                         let a = self.pop().as_number();
                         self.push(Value::Number(a + b));
                     } else {
-                        self.runtime_error(format_args!(
+                        self.runtime_error(&format!(
                             "Operands must be two numbers or two strings."
                         ));
                         return InterpretResult::RuntimeError;
@@ -266,7 +265,7 @@ impl VM {
                 }
                 Ok(OpCode::Negate) => {
                     if !self.peek(0).is_number() {
-                        self.runtime_error(format_args!("Operand must be a number."));
+                        self.runtime_error(&format!("Operand must be a number."));
                         return InterpretResult::RuntimeError;
                     }
                     let value = self.pop().as_number();
@@ -361,7 +360,7 @@ impl VM {
         F: Fn(f64, f64) -> Value,
     {
         if !self.peek(0).is_number() || !self.peek(1).is_number() {
-            self.runtime_error(format_args!("Operands must be numbers."));
+            self.runtime_error(&format!("Operands must be numbers."));
             return false;
         }
         let b = self.pop().as_number();
