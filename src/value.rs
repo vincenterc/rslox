@@ -1,6 +1,6 @@
 use std::{fmt, rc::Rc};
 
-use crate::object::{Obj, ObjFunction, ObjString};
+use crate::object::{NativeFn, Obj, ObjFunction, ObjString};
 
 #[derive(Clone)]
 pub(crate) enum Value {
@@ -26,6 +26,13 @@ impl Value {
     fn is_function(&self) -> bool {
         match self {
             Value::Obj(obj) => obj.is_function(),
+            _ => false,
+        }
+    }
+
+    fn is_native(&self) -> bool {
+        match self {
+            Value::Obj(obj) => obj.is_native(),
             _ => false,
         }
     }
@@ -60,6 +67,10 @@ impl Value {
 
     fn as_function(&self) -> Rc<ObjFunction> {
         self.as_obj().as_function()
+    }
+
+    fn as_native(&self) -> NativeFn {
+        self.as_obj().as_native()
     }
 
     pub(crate) fn as_string(&self) -> Rc<ObjString> {

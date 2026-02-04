@@ -1,10 +1,10 @@
-use std::{fmt::Arguments, rc::Rc};
+use std::{fmt::Arguments, rc::Rc, sync::OnceLock, time::Instant};
 
 use crate::{
     chunk::OpCode,
     compiler::{Parser, UINT8_COUNT},
     debug::trace_execution,
-    object::{Obj, ObjFunction, ObjString},
+    object::{NativeFn, Obj, ObjFunction, ObjNative, ObjString},
     table::{StringTable, Table},
     value::Value,
 };
@@ -34,12 +34,16 @@ pub(crate) enum InterpretResult {
 
 impl VM {
     pub(crate) fn new() -> Self {
-        Self {
+        let mut vm = Self {
             frames: Vec::with_capacity(FRAMES_MAX),
             stack: Vec::with_capacity(STACK_MAX),
             globals: Table::new(),
             strings: StringTable::new(),
-        }
+        };
+
+        vm.define_native("clock", clock_native);
+
+        vm
     }
 
     fn reset_stack(&mut self) {
@@ -63,6 +67,17 @@ impl VM {
         }
 
         self.reset_stack();
+    }
+
+    fn define_native(&mut self, name: &str, function: NativeFn) {
+        let string = self.strings.copy(name);
+        let native = ObjNative::new(function);
+        self.push(Value::Obj(Rc::new(Obj::String(string))));
+        self.push(Value::Obj(Rc::new(Obj::Native(native))));
+        self.globals
+            .set(self.stack[0].as_string(), self.stack[1].clone());
+        self.pop();
+        self.pop();
     }
 
     fn push(&mut self, value: Value) {
@@ -112,6 +127,13 @@ impl VM {
             Value::Obj(obj) => match obj.as_ref() {
                 Obj::Function(function) => {
                     return self.call(function.clone(), arg_count);
+                }
+                Obj::Native(n) => {
+                    let native = n.function;
+                    let result = native(arg_count, &self.stack[(self.stack.len() - arg_count)..]);
+                    self.stack.truncate(self.stack.len() - arg_count - 1);
+                    self.push(result);
+                    true
                 }
                 _ => {
                     self.runtime_error(format_args!("Can only call functions and classes."));
@@ -352,4 +374,11 @@ impl VM {
     pub(crate) fn get_frame(&mut self) -> &mut CallFrame {
         self.frames.last_mut().expect("No call frame.")
     }
+}
+
+static START_TIME: OnceLock<Instant> = OnceLock::new();
+
+fn clock_native(_arg_count: usize, _args: &[Value]) -> Value {
+    let start = START_TIME.get_or_init(Instant::now);
+    Value::Number(start.elapsed().as_secs_f64())
 }

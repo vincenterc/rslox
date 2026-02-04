@@ -1,17 +1,22 @@
 use core::fmt;
 use std::rc::Rc;
 
-use crate::chunk::Chunk;
+use crate::{chunk::Chunk, value::Value};
 // use std::hash::{DefaultHasher, Hash, Hasher};
 
 pub(crate) enum Obj {
     Function(Rc<ObjFunction>),
+    Native(ObjNative),
     String(Rc<ObjString>),
 }
 
 impl Obj {
     pub(crate) fn is_function(&self) -> bool {
         matches!(self, Obj::Function(_))
+    }
+
+    pub(crate) fn is_native(&self) -> bool {
+        matches!(self, Obj::Native(_))
     }
 
     pub(crate) fn is_string(&self) -> bool {
@@ -23,6 +28,13 @@ impl Obj {
             panic!("Object is not a function.")
         };
         f.clone()
+    }
+
+    pub(crate) fn as_native(&self) -> NativeFn {
+        let Obj::Native(n) = self else {
+            panic!("Object is not a native.")
+        };
+        n.function
     }
 
     pub(crate) fn as_string(&self) -> Rc<ObjString> {
@@ -59,6 +71,7 @@ impl fmt::Display for Obj {
                     write!(f, "<script>")
                 }
             }
+            Obj::Native(_) => write!(f, "<native fn>"),
             Obj::String(s) => write!(f, "{}", s.chars),
         }
     }
@@ -77,6 +90,18 @@ impl ObjFunction {
             name,
             chunk: Chunk::new(),
         }
+    }
+}
+
+pub(crate) type NativeFn = fn(usize, &[Value]) -> Value;
+
+pub(crate) struct ObjNative {
+    pub(crate) function: NativeFn,
+}
+
+impl ObjNative {
+    pub(crate) fn new(function: NativeFn) -> Self {
+        Self { function }
     }
 }
 
