@@ -11,30 +11,8 @@ pub(crate) enum Obj {
 }
 
 impl Obj {
-    pub(crate) fn is_function(&self) -> bool {
-        matches!(self, Obj::Function(_))
-    }
-
-    pub(crate) fn is_native(&self) -> bool {
-        matches!(self, Obj::Native(_))
-    }
-
     pub(crate) fn is_string(&self) -> bool {
         matches!(self, Obj::String(_))
-    }
-
-    pub(crate) fn as_function(&self) -> Rc<ObjFunction> {
-        let Obj::Function(f) = self else {
-            panic!("Object is not a function.")
-        };
-        f.clone()
-    }
-
-    pub(crate) fn as_native(&self) -> NativeFn {
-        let Obj::Native(n) = self else {
-            panic!("Object is not a native.")
-        };
-        n.function
     }
 
     pub(crate) fn as_string(&self) -> Rc<ObjString> {
