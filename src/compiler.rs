@@ -299,21 +299,18 @@ impl<'a> Parser<'a> {
         a == b
     }
 
-    fn resolve_local(&mut self, name: &str) -> Option<usize> {
-        let result = self
-            .current_compiler()
-            .locals
-            .iter()
-            .enumerate()
-            .rev()
-            .find(|(_, local)| Self::identifiers_equal(name, local.name.lexeme))
-            .map(|(i, local)| (i, local.depth));
-        if let Some((i, depth)) = result {
-            if depth == -1 {
-                self.error("Can't read local variable in its own initializer.");
+    fn resolve_local(&mut self, compiler_idx: usize, name: &str) -> Option<usize> {
+        let compiler = &self.compilers[compiler_idx];
+
+        for (i, local) in compiler.locals.iter().enumerate().rev() {
+            if Self::identifiers_equal(name, local.name.lexeme) {
+                if local.depth == -1 {
+                    self.error("Can't read local variable in its own initializer.");
+                }
+                return Some(i);
             }
-            return Some(i);
         }
+
         None
     }
 
@@ -469,15 +466,18 @@ impl<'a> Parser<'a> {
     }
 
     fn named_variable(&mut self, name: &str, can_assign: bool) {
-        let (get_op, set_op, arg) = if let Some(slot) = self.resolve_local(name) {
-            (OpCode::GetLocal.into(), OpCode::SetLocal.into(), slot as u8)
-        } else {
-            (
-                OpCode::GetGlobal.into(),
-                OpCode::SetGlobal.into(),
-                self.identifier_constant(name),
-            )
-        };
+        let current_compiler_idx = self.compilers.len() - 1;
+
+        let (get_op, set_op, arg) =
+            if let Some(slot) = self.resolve_local(current_compiler_idx, name) {
+                (OpCode::GetLocal.into(), OpCode::SetLocal.into(), slot as u8)
+            } else {
+                (
+                    OpCode::GetGlobal.into(),
+                    OpCode::SetGlobal.into(),
+                    self.identifier_constant(name),
+                )
+            };
 
         if can_assign && self.match_token(TokenType::Equal) {
             self.expression();
