@@ -4,7 +4,7 @@ use crate::{
     chunk::OpCode,
     compiler::{Parser, UINT8_COUNT},
     debug::trace_execution,
-    object::{NativeFn, Obj, ObjFunction, ObjNative, ObjString},
+    object::{NativeFn, Obj, ObjClosure, ObjNative, ObjString},
     table::{StringTable, Table},
     value::Value,
 };
@@ -13,7 +13,7 @@ const FRAMES_MAX: usize = 64;
 const STACK_MAX: usize = FRAMES_MAX * UINT8_COUNT;
 
 pub(crate) struct CallFrame {
-    pub(crate) function: Rc<ObjFunction>,
+    pub(crate) closure: Rc<ObjClosure>,
     pub(crate) ip: usize,
     slots: usize,
 }
@@ -55,7 +55,7 @@ impl VM {
         eprintln!("{}", message);
 
         for frame in self.frames.iter().rev() {
-            let function = &frame.function;
+            let function = &frame.closure.function;
             // let instruction = frame.ip - 1;
             let instruction = frame.ip.saturating_sub(1);
             eprint!("[line {}] in ", function.chunk.lines[instruction]);
@@ -91,11 +91,11 @@ impl VM {
         self.stack[self.stack.len() - 1 - distance].clone()
     }
 
-    fn call(&mut self, function: Rc<ObjFunction>, arg_count: usize) -> bool {
-        if arg_count != function.arity {
+    fn call(&mut self, closure: Rc<ObjClosure>, arg_count: usize) -> bool {
+        if arg_count != closure.function.arity {
             self.runtime_error(&format!(
                 "Expected {} arguments but got {}.",
-                function.arity, arg_count
+                closure.function.arity, arg_count
             ));
             return false;
         }
@@ -113,7 +113,7 @@ impl VM {
             .and_then(|s| s.checked_sub(arg_count))
             .expect("Stack underflow: not enough values on stack for call.");
         let frame = CallFrame {
-            function,
+            closure,
             ip: 0,
             slots,
         };
@@ -124,8 +124,8 @@ impl VM {
     fn call_value(&mut self, callee: Value, arg_count: usize) -> bool {
         match callee {
             Value::Obj(obj) => match obj.as_ref() {
-                Obj::Function(function) => {
-                    return self.call(function.clone(), arg_count);
+                Obj::Closure(closure) => {
+                    return self.call(closure.clone(), arg_count);
                 }
                 Obj::Native(n) => {
                     let native = n.function;
@@ -299,6 +299,12 @@ impl VM {
                         return InterpretResult::RuntimeError;
                     }
                 }
+                Ok(OpCode::Closure) => {
+                    let frame = self.get_frame();
+                    let function = Self::read_constant(frame).as_function();
+                    let closure = ObjClosure::new(function);
+                    self.push(Value::Obj(Rc::new(Obj::Closure(Rc::new(closure)))));
+                }
                 Ok(OpCode::Return) => {
                     let result = self.pop();
                     let frame = self.frames.pop().expect("No frame to return from.");
@@ -324,20 +330,23 @@ impl VM {
         };
 
         self.push(Value::Obj(Rc::new(Obj::Function(function.clone()))));
-        self.call(function, 0);
+        let closure = Rc::new(ObjClosure::new(function));
+        self.pop();
+        self.push(Value::Obj(Rc::new(Obj::Closure(closure.clone()))));
+        self.call(closure, 0);
 
         self.run()
     }
 
     fn read_byte(frame: &mut CallFrame) -> u8 {
-        let byte = frame.function.chunk.code[frame.ip];
+        let byte = frame.closure.function.chunk.code[frame.ip];
         frame.ip += 1;
         byte
     }
 
     fn read_short(frame: &mut CallFrame) -> usize {
         frame.ip += 2;
-        let chunk = &frame.function.chunk;
+        let chunk = &frame.closure.function.chunk;
         let high = chunk.code[frame.ip - 2];
         let low = chunk.code[frame.ip - 1];
         // let offset = (high as u16) << 8 | low as u16;
@@ -347,7 +356,7 @@ impl VM {
 
     fn read_constant(frame: &mut CallFrame) -> Value {
         let index = Self::read_byte(frame) as usize;
-        frame.function.chunk.constants.values[index].clone()
+        frame.closure.function.chunk.constants.values[index].clone()
     }
 
     fn read_string(frame: &mut CallFrame) -> Rc<ObjString> {

@@ -769,7 +769,7 @@ impl<'a> Parser<'a> {
 
         let function = self.end_compiler();
         let constant = self.make_constant(Value::Obj(Rc::new(Obj::Function(Rc::new(function)))));
-        self.emit_bytes(OpCode::Constant.into(), constant);
+        self.emit_bytes(OpCode::Closure.into(), constant);
     }
 
     fn fun_declaration(&mut self) {

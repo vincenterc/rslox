@@ -43,7 +43,7 @@ fn jump_instruction(name: &str, sign: i16, chunk: &Chunk, offset: usize) -> usiz
     offset + 3
 }
 
-fn disassemble_instruction(chunk: &Chunk, offset: usize) -> usize {
+fn disassemble_instruction(chunk: &Chunk, mut offset: usize) -> usize {
     print!("{offset:04} ");
     if offset > 0 && chunk.lines[offset] == chunk.lines[offset - 1] {
         print!("   | ");
@@ -77,6 +77,16 @@ fn disassemble_instruction(chunk: &Chunk, offset: usize) -> usize {
         Ok(OpCode::JumpIfFalse) => jump_instruction("OP_JUMP_IF_FALSE", 1, chunk, offset),
         Ok(OpCode::Loop) => jump_instruction("OP_LOOP", -1, chunk, offset),
         Ok(OpCode::Call) => byte_instruction("OP_CALL", chunk, offset),
+        Ok(OpCode::Closure) => {
+            offset += 1;
+            let constant = chunk.code[offset] as usize;
+            offset += 1;
+            println!(
+                "{:<16} {:4} {}",
+                "OP_CLOSURE", constant, chunk.constants.values[constant]
+            );
+            return offset;
+        }
         Ok(OpCode::Return) => simple_instruction("OP_RETURN", offset),
         Err(_) => {
             println!("Unknown opcode {instruction}");
@@ -93,7 +103,7 @@ pub(crate) fn trace_execution(vm: &mut VM) {
     }
     println!();
     let frame = vm.get_frame();
-    disassemble_instruction(&frame.function.chunk, frame.ip);
+    disassemble_instruction(&frame.closure.function.chunk, frame.ip);
 }
 
 #[cfg(not(feature = "debug_trace_execution"))]

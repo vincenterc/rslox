@@ -5,6 +5,7 @@ use crate::{chunk::Chunk, value::Value};
 // use std::hash::{DefaultHasher, Hash, Hasher};
 
 pub(crate) enum Obj {
+    Closure(Rc<ObjClosure>),
     Function(Rc<ObjFunction>),
     Native(ObjNative),
     String(Rc<ObjString>),
@@ -13,6 +14,13 @@ pub(crate) enum Obj {
 impl Obj {
     pub(crate) fn is_string(&self) -> bool {
         matches!(self, Obj::String(_))
+    }
+
+    pub(crate) fn as_function(&self) -> Rc<ObjFunction> {
+        let Obj::Function(f) = self else {
+            panic!("Object is not a function.");
+        };
+        f.clone()
     }
 
     pub(crate) fn as_string(&self) -> Rc<ObjString> {
@@ -42,16 +50,19 @@ impl PartialEq for Obj {
 impl fmt::Display for Obj {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            Obj::Function(fun) => {
-                if let Some(s) = &fun.name {
-                    write!(f, "<fn {}>", s.chars)
-                } else {
-                    write!(f, "<script>")
-                }
-            }
+            Obj::Closure(c) => print_function(f, &c.function),
+            Obj::Function(fun) => print_function(f, fun),
             Obj::Native(_) => write!(f, "<native fn>"),
             Obj::String(s) => write!(f, "{}", s.chars),
         }
+    }
+}
+
+fn print_function(f: &mut fmt::Formatter, function: &Rc<ObjFunction>) -> fmt::Result {
+    if let Some(s) = &function.name {
+        write!(f, "<fn {}>", s.chars)
+    } else {
+        write!(f, "<script>")
     }
 }
 
@@ -106,5 +117,15 @@ impl ObjString {
         // let mut hasher = DefaultHasher::new();
         // chars.hash(&mut hasher);
         // hasher.finish() as u32
+    }
+}
+
+pub(crate) struct ObjClosure {
+    pub(crate) function: Rc<ObjFunction>,
+}
+
+impl ObjClosure {
+    pub(crate) fn new(function: Rc<ObjFunction>) -> Self {
+        Self { function }
     }
 }
