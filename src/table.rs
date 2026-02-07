@@ -112,7 +112,7 @@ impl Table {
         }
     }
 
-    fn add_all(&mut self, from: &Table) {
+    fn _add_all(&mut self, from: &Table) {
         from.entries.iter().for_each(|entry| {
             if let Entry::Occupied { key, value } = entry {
                 self.set(key.clone(), value.clone());
