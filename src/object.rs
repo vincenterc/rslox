@@ -1,4 +1,4 @@
-use core::fmt;
+use std::fmt;
 use std::rc::Rc;
 
 use crate::{chunk::Chunk, value::Value};
@@ -40,7 +40,7 @@ impl PartialEq for Obj {
 }
 
 impl fmt::Display for Obj {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             Obj::Function(fun) => {
                 if let Some(s) = &fun.name {
