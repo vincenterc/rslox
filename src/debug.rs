@@ -63,6 +63,8 @@ fn disassemble_instruction(chunk: &Chunk, mut offset: usize) -> usize {
         Ok(OpCode::GetGlobal) => constant_instruction("OP_GET_GLOBAL", chunk, offset),
         Ok(OpCode::DefineGlobal) => constant_instruction("OP_DEFINE_GLOBAL", chunk, offset),
         Ok(OpCode::SetGlobal) => constant_instruction("OP_SET_GLOBAL", chunk, offset),
+        Ok(OpCode::GetUpvalue) => byte_instruction("OP_GET_UPVALUE", chunk, offset),
+        Ok(OpCode::SetUpvalue) => byte_instruction("OP_SET_UPVALUE", chunk, offset),
         Ok(OpCode::Equal) => simple_instruction("OP_EQUAL", offset),
         Ok(OpCode::Greater) => simple_instruction("OP_GREATER", offset),
         Ok(OpCode::Less) => simple_instruction("OP_LESS", offset),
@@ -85,6 +87,21 @@ fn disassemble_instruction(chunk: &Chunk, mut offset: usize) -> usize {
                 "{:<16} {:4} {}",
                 "OP_CLOSURE", constant, chunk.constants.values[constant]
             );
+
+            let function = chunk.constants.values[constant].as_function();
+            for _ in 0..function.upvalue_count {
+                let is_local = chunk.code[offset];
+                offset += 1;
+                let index = chunk.code[offset];
+                offset += 1;
+                println!(
+                    "{:04}      |                     {} {}",
+                    offset - 2,
+                    if is_local == 1 { "local" } else { "upvalue" },
+                    index,
+                );
+            }
+
             return offset;
         }
         Ok(OpCode::Return) => simple_instruction("OP_RETURN", offset),

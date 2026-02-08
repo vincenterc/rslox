@@ -215,6 +215,8 @@ impl VM {
                         return InterpretResult::RuntimeError;
                     }
                 }
+                Ok(OpCode::GetUpvalue) => {}
+                Ok(OpCode::SetUpvalue) => {}
                 Ok(OpCode::Equal) => {
                     let b = self.pop();
                     let a = self.pop();

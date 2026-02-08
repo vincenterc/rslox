@@ -68,6 +68,7 @@ fn print_function(f: &mut fmt::Formatter, function: &Rc<ObjFunction>) -> fmt::Re
 
 pub(crate) struct ObjFunction {
     pub(crate) arity: usize,
+    pub(crate) upvalue_count: usize,
     pub(crate) chunk: Chunk,
     pub(crate) name: Option<Rc<ObjString>>,
 }
@@ -76,6 +77,7 @@ impl ObjFunction {
     pub(crate) fn new(name: Option<Rc<ObjString>>) -> Self {
         Self {
             arity: 0,
+            upvalue_count: 0,
             name,
             chunk: Chunk::new(),
         }

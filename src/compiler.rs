@@ -47,6 +47,11 @@ struct Local<'a> {
     depth: i32,
 }
 
+struct Upvalue {
+    index: u8,
+    is_local: bool,
+}
+
 #[derive(PartialEq)]
 pub(crate) enum FunctionType {
     Function,
@@ -58,6 +63,7 @@ pub(crate) struct Compiler<'a> {
     function_type: FunctionType,
 
     locals: Vec<Local<'a>>,
+    upvalues: Vec<Upvalue>,
     scope_depth: i32,
 }
 
@@ -78,6 +84,7 @@ impl<'a> Compiler<'a> {
             function: Some(ObjFunction::new(name)),
             function_type,
             locals,
+            upvalues: Vec::new(),
             scope_depth: 0,
         }
     }
@@ -264,14 +271,15 @@ impl<'a> Parser<'a> {
         self.compilers.push(Compiler::new(function_type, name));
     }
 
-    fn end_compiler(&mut self) -> ObjFunction {
+    fn end_compiler(&mut self) -> (ObjFunction, Vec<Upvalue>) {
         self.emit_return();
 
         print_code(&self);
 
-        let function = self.current_compiler_mut().function.take().unwrap();
-        self.compilers.pop();
-        return function;
+        let compiler = self.compilers.pop().expect("No compiler to pop.");
+        let upvalue = compiler.upvalues;
+        let function = compiler.function.unwrap();
+        return (function, upvalue);
     }
 
     fn begin_scope(&mut self) {
@@ -309,6 +317,44 @@ impl<'a> Parser<'a> {
                 }
                 return Some(i);
             }
+        }
+
+        None
+    }
+
+    fn add_upvalue(&mut self, compiler_idx: usize, index: u8, is_local: bool) -> usize {
+        let compiler = &mut self.compilers[compiler_idx];
+
+        for (i, upvalue) in compiler.upvalues.iter().enumerate() {
+            if upvalue.index == index && upvalue.is_local == is_local {
+                return i;
+            }
+        }
+
+        let count = compiler.upvalues.len();
+        if count == UINT8_COUNT {
+            self.error("Too many closure variables in function.");
+            return 0;
+        }
+
+        compiler.upvalues.push(Upvalue { index, is_local });
+        compiler.function.as_mut().unwrap().upvalue_count = count + 1;
+        return count;
+    }
+
+    fn resolve_upvalue(&mut self, compiler_idx: usize, name: &str) -> Option<usize> {
+        if compiler_idx == 0 {
+            return None;
+        }
+
+        let enclosing_compiler_idx = compiler_idx - 1;
+
+        if let Some(local) = self.resolve_local(enclosing_compiler_idx, name) {
+            return Some(self.add_upvalue(compiler_idx, local as u8, true));
+        }
+
+        if let Some(upvalue) = self.resolve_upvalue(enclosing_compiler_idx, name) {
+            return Some(self.add_upvalue(compiler_idx, upvalue as u8, false));
         }
 
         None
@@ -471,6 +517,12 @@ impl<'a> Parser<'a> {
         let (get_op, set_op, arg) =
             if let Some(slot) = self.resolve_local(current_compiler_idx, name) {
                 (OpCode::GetLocal.into(), OpCode::SetLocal.into(), slot as u8)
+            } else if let Some(slot) = self.resolve_upvalue(current_compiler_idx, name) {
+                (
+                    OpCode::GetUpvalue.into(),
+                    OpCode::SetUpvalue.into(),
+                    slot as u8,
+                )
             } else {
                 (
                     OpCode::GetGlobal.into(),
@@ -767,9 +819,14 @@ impl<'a> Parser<'a> {
         self.consume(TokenType::LeftBrace, "Expect '{' before function body.");
         self.block();
 
-        let function = self.end_compiler();
+        let (function, upvalues) = self.end_compiler();
         let constant = self.make_constant(Value::Obj(Rc::new(Obj::Function(Rc::new(function)))));
         self.emit_bytes(OpCode::Closure.into(), constant);
+
+        for upvalue in upvalues {
+            self.emit_byte(u8::from(upvalue.is_local));
+            self.emit_byte(upvalue.index);
+        }
     }
 
     fn fun_declaration(&mut self) {
@@ -964,7 +1021,7 @@ impl<'a> Parser<'a> {
         }
 
         let had_error = self.had_error;
-        let function = self.end_compiler();
+        let (function, _) = self.end_compiler();
         (!had_error).then_some(Rc::new(function))
     }
 }
