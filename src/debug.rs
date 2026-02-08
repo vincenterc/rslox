@@ -129,7 +129,7 @@ pub(crate) fn trace_execution(_vm: &VM) {}
 
 #[cfg(feature = "debug_print_code")]
 pub(crate) fn print_code(parser: &Parser) {
-    let function = parser.current_compiler().function.as_ref().unwrap();
+    let function = &parser.current_compiler().function;
     if !parser.had_error {
         disassemble_chunk(
             &function.chunk,

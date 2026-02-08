@@ -59,7 +59,7 @@ pub(crate) enum FunctionType {
 }
 
 pub(crate) struct Compiler<'a> {
-    pub(crate) function: Option<ObjFunction>,
+    pub(crate) function: ObjFunction,
     function_type: FunctionType,
 
     locals: Vec<Local<'a>>,
@@ -81,7 +81,7 @@ impl<'a> Compiler<'a> {
         locals.push(local);
 
         Self {
-            function: Some(ObjFunction::new(name)),
+            function: ObjFunction::new(name),
             function_type,
             locals,
             upvalues: Vec::new(),
@@ -124,7 +124,7 @@ impl<'a> Parser<'a> {
     }
 
     fn current_chunk(&mut self) -> &mut Chunk {
-        &mut self.current_compiler_mut().function.as_mut().unwrap().chunk
+        &mut self.current_compiler_mut().function.chunk
     }
 
     fn error_at(&mut self, is_current: bool, message: &str) {
@@ -278,7 +278,7 @@ impl<'a> Parser<'a> {
 
         let compiler = self.compilers.pop().expect("No compiler to pop.");
         let upvalue = compiler.upvalues;
-        let function = compiler.function.unwrap();
+        let function = compiler.function;
         return (function, upvalue);
     }
 
@@ -338,7 +338,7 @@ impl<'a> Parser<'a> {
         }
 
         compiler.upvalues.push(Upvalue { index, is_local });
-        compiler.function.as_mut().unwrap().upvalue_count = count + 1;
+        compiler.function.upvalue_count = count + 1;
         return count;
     }
 
@@ -803,8 +803,8 @@ impl<'a> Parser<'a> {
         self.consume(TokenType::LeftParen, "Expect '(' after function name.");
         if !self.check(TokenType::RightParen) {
             loop {
-                self.current_compiler_mut().function.as_mut().unwrap().arity += 1;
-                if self.current_compiler().function.as_ref().unwrap().arity > 255 {
+                self.current_compiler_mut().function.arity += 1;
+                if self.current_compiler().function.arity > 255 {
                     self.error_at_current("Can't have more than 255 parameters.");
                 }
                 let constant = self.parse_variable("Expect parameter name.");
