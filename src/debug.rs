@@ -119,7 +119,7 @@ pub(crate) fn trace_execution(vm: &mut VM) {
         print!("[ {slot} ]");
     }
     println!();
-    let frame = vm.get_frame();
+    let frame = vm.frame();
     disassemble_instruction(&frame.closure.function.chunk, frame.ip);
 }
 

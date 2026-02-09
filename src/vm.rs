@@ -164,12 +164,12 @@ impl VM {
             trace_execution(self);
 
             let instruction = {
-                let frame = self.get_frame();
+                let frame = self.frame_mut();
                 Self::read_byte(frame)
             };
             match OpCode::try_from(instruction) {
                 Ok(OpCode::Constant) => {
-                    let frame = self.get_frame();
+                    let frame = self.frame_mut();
                     let constant = Self::read_constant(frame);
                     self.push(constant);
                 }
@@ -180,19 +180,19 @@ impl VM {
                     self.pop();
                 }
                 Ok(OpCode::GetLocal) => {
-                    let frame = self.get_frame();
+                    let frame = self.frame_mut();
                     let start = frame.slots;
                     let offset = Self::read_byte(frame);
                     self.push(self.stack[start + offset as usize].clone());
                 }
                 Ok(OpCode::SetLocal) => {
-                    let frame = self.get_frame();
+                    let frame = self.frame_mut();
                     let start = frame.slots;
                     let offset = Self::read_byte(frame);
                     self.stack[start + offset as usize] = self.peek(0);
                 }
                 Ok(OpCode::GetGlobal) => {
-                    let frame = self.get_frame();
+                    let frame = self.frame_mut();
                     let name = Self::read_string(frame);
                     let Some(value) = self.globals.get(&name) else {
                         self.runtime_error(&format!("Undefined variable '{}'.", name.chars));
@@ -201,13 +201,13 @@ impl VM {
                     self.push(value);
                 }
                 Ok(OpCode::DefineGlobal) => {
-                    let frame = self.get_frame();
+                    let frame = self.frame_mut();
                     let name = Self::read_string(frame);
                     self.globals.set(name, self.peek(0));
                     self.pop();
                 }
                 Ok(OpCode::SetGlobal) => {
-                    let frame = self.get_frame();
+                    let frame = self.frame_mut();
                     let name = Self::read_string(frame);
                     if self.globals.set(name.clone(), self.peek(0)) {
                         self.globals.delete(&name);
@@ -277,32 +277,32 @@ impl VM {
                     println!("{}", self.pop());
                 }
                 Ok(OpCode::Jump) => {
-                    let frame = self.get_frame();
+                    let frame = self.frame_mut();
                     let offset = Self::read_short(frame);
                     frame.ip += offset;
                 }
                 Ok(OpCode::JumpIfFalse) => {
                     let value = self.peek(0);
-                    let frame = self.get_frame();
+                    let frame = self.frame_mut();
                     let offset = Self::read_short(frame);
                     if Self::is_falsey(value) {
                         frame.ip += offset;
                     }
                 }
                 Ok(OpCode::Loop) => {
-                    let frame = self.get_frame();
+                    let frame = self.frame_mut();
                     let offset = Self::read_short(frame);
                     frame.ip -= offset;
                 }
                 Ok(OpCode::Call) => {
-                    let frame = self.get_frame();
+                    let frame = self.frame_mut();
                     let arg_count = Self::read_byte(frame) as usize;
                     if !self.call_value(self.peek(arg_count), arg_count) {
                         return InterpretResult::RuntimeError;
                     }
                 }
                 Ok(OpCode::Closure) => {
-                    let frame = self.get_frame();
+                    let frame = self.frame_mut();
                     let function = Self::read_constant(frame).as_function();
                     let closure = ObjClosure::new(function);
                     self.push(Value::Obj(Rc::new(Obj::Closure(Rc::new(closure)))));
@@ -381,7 +381,12 @@ impl VM {
     }
 
     #[inline]
-    pub(crate) fn get_frame(&mut self) -> &mut CallFrame {
+    pub(crate) fn frame(&self) -> &CallFrame {
+        self.frames.last().expect("No call frame.")
+    }
+
+    #[inline]
+    fn frame_mut(&mut self) -> &mut CallFrame {
         self.frames.last_mut().expect("No call frame.")
     }
 }
