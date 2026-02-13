@@ -4,7 +4,7 @@ use crate::{
     chunk::OpCode,
     compiler::{Parser, UINT8_COUNT},
     debug::trace_execution,
-    object::{NativeFn, Obj, ObjClosure, ObjNative, ObjString},
+    object::{NativeFn, Obj, ObjClosure, ObjNative, ObjString, ObjUpvalue},
     table::{StringTable, Table},
     value::Value,
 };
@@ -146,6 +146,11 @@ impl VM {
         }
     }
 
+    fn capture_upvalue(&self, local: usize) -> Rc<ObjUpvalue> {
+        let created_upvalue = ObjUpvalue::new(local);
+        return Rc::new(created_upvalue);
+    }
+
     fn is_falsey(value: Value) -> bool {
         return value.is_nil() || (value.is_bool() && !value.as_bool());
     }
@@ -215,8 +220,20 @@ impl VM {
                         return InterpretResult::RuntimeError;
                     }
                 }
-                Ok(OpCode::GetUpvalue) => {}
-                Ok(OpCode::SetUpvalue) => {}
+                Ok(OpCode::GetUpvalue) => {
+                    let frame = self.frame_mut();
+                    let slot = Self::read_byte(frame) as usize;
+                    let location = frame.closure.upvalues[slot].location;
+                    let value = self.stack[location].clone();
+                    self.push(value);
+                }
+                Ok(OpCode::SetUpvalue) => {
+                    let frame = self.frame_mut();
+                    let slot = Self::read_byte(frame) as usize;
+                    let location = frame.closure.upvalues[slot].location;
+                    let value = self.peek(0);
+                    self.stack[location] = value;
+                }
                 Ok(OpCode::Equal) => {
                     let b = self.pop();
                     let a = self.pop();
@@ -302,9 +319,23 @@ impl VM {
                     }
                 }
                 Ok(OpCode::Closure) => {
-                    let frame = self.frame_mut();
-                    let function = Self::read_constant(frame).as_function();
-                    let closure = ObjClosure::new(function);
+                    let function = Self::read_constant(self.frame_mut()).as_function();
+                    let mut closure = ObjClosure::new(function);
+                    for _ in 0..closure.function.upvalue_count {
+                        let (is_local, index) = {
+                            let frame = self.frame_mut();
+                            (Self::read_byte(frame), Self::read_byte(frame) as usize)
+                        };
+                        if is_local == 1 {
+                            closure
+                                .upvalues
+                                .push(self.capture_upvalue(self.frame().slots + index));
+                        } else {
+                            closure
+                                .upvalues
+                                .push(self.frame().closure.upvalues[index].clone());
+                        }
+                    }
                     self.push(Value::Obj(Rc::new(Obj::Closure(Rc::new(closure)))));
                 }
                 Ok(OpCode::Return) => {

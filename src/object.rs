@@ -9,6 +9,7 @@ pub(crate) enum Obj {
     Function(Rc<ObjFunction>),
     Native(ObjNative),
     String(Rc<ObjString>),
+    Upvalue(ObjUpvalue),
 }
 
 impl Obj {
@@ -54,6 +55,7 @@ impl fmt::Display for Obj {
             Obj::Function(fun) => print_function(f, fun),
             Obj::Native(_) => write!(f, "<native fn>"),
             Obj::String(s) => write!(f, "{}", s.chars),
+            Obj::Upvalue(_) => write!(f, "upvalue"),
         }
     }
 }
@@ -122,12 +124,26 @@ impl ObjString {
     }
 }
 
+pub(crate) struct ObjUpvalue {
+    pub(crate) location: usize,
+}
+
+impl ObjUpvalue {
+    pub(crate) fn new(slot: usize) -> Self {
+        Self { location: slot }
+    }
+}
+
 pub(crate) struct ObjClosure {
     pub(crate) function: Rc<ObjFunction>,
+    pub(crate) upvalues: Vec<Rc<ObjUpvalue>>,
 }
 
 impl ObjClosure {
     pub(crate) fn new(function: Rc<ObjFunction>) -> Self {
-        Self { function }
+        Self {
+            function,
+            upvalues: Vec::new(),
+        }
     }
 }
