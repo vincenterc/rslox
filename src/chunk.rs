@@ -32,6 +32,7 @@ pub(crate) enum OpCode {
     Loop,
     Call,
     Closure,
+    CloseUpvalue,
     Return,
 }
 

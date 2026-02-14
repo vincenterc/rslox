@@ -45,6 +45,7 @@ struct ParseRule<'a> {
 struct Local<'a> {
     name: Token<'a>,
     depth: i32,
+    is_captured: bool,
 }
 
 struct Upvalue {
@@ -76,6 +77,7 @@ impl<'a> Compiler<'a> {
                 line: 0,
             },
             depth: 0,
+            is_captured: false,
         };
         let mut locals = Vec::with_capacity(UINT8_COUNT);
         locals.push(local);
@@ -293,7 +295,11 @@ impl<'a> Parser<'a> {
             && self.current_compiler().locals.last().unwrap().depth
                 > self.current_compiler().scope_depth
         {
-            self.emit_byte(OpCode::Pop.into());
+            if self.current_compiler().locals.last().unwrap().is_captured {
+                self.emit_byte(OpCode::CloseUpvalue.into());
+            } else {
+                self.emit_byte(OpCode::Pop.into());
+            }
             self.current_compiler_mut().locals.pop();
         }
     }
@@ -350,6 +356,7 @@ impl<'a> Parser<'a> {
         let enclosing_compiler_idx = compiler_idx - 1;
 
         if let Some(local) = self.resolve_local(enclosing_compiler_idx, name) {
+            self.compilers[enclosing_compiler_idx].locals[local].is_captured = true;
             return Some(self.add_upvalue(compiler_idx, local as u8, true));
         }
 
@@ -366,9 +373,11 @@ impl<'a> Parser<'a> {
             return;
         }
 
-        self.current_compiler_mut()
-            .locals
-            .push(Local { name, depth: -1 });
+        self.current_compiler_mut().locals.push(Local {
+            name,
+            depth: -1,
+            is_captured: false,
+        });
     }
 
     fn declare_variable(&mut self) {

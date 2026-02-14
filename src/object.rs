@@ -1,5 +1,5 @@
-use std::fmt;
 use std::rc::Rc;
+use std::{cell::RefCell, fmt};
 
 use crate::{chunk::Chunk, value::Value};
 // use std::hash::{DefaultHasher, Hash, Hasher};
@@ -124,19 +124,26 @@ impl ObjString {
     }
 }
 
+pub(crate) enum UpvalueState {
+    Open(usize),
+    Closed(Value),
+}
+
 pub(crate) struct ObjUpvalue {
-    pub(crate) location: usize,
+    pub(crate) state: UpvalueState,
 }
 
 impl ObjUpvalue {
     pub(crate) fn new(slot: usize) -> Self {
-        Self { location: slot }
+        Self {
+            state: UpvalueState::Open(slot),
+        }
     }
 }
 
 pub(crate) struct ObjClosure {
     pub(crate) function: Rc<ObjFunction>,
-    pub(crate) upvalues: Vec<Rc<ObjUpvalue>>,
+    pub(crate) upvalues: Vec<Rc<RefCell<ObjUpvalue>>>,
 }
 
 impl ObjClosure {

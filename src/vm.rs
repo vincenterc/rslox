@@ -1,10 +1,10 @@
-use std::{rc::Rc, sync::OnceLock, time::Instant};
+use std::{cell::RefCell, rc::Rc, sync::OnceLock, time::Instant};
 
 use crate::{
     chunk::OpCode,
     compiler::{Parser, UINT8_COUNT},
     debug::trace_execution,
-    object::{NativeFn, Obj, ObjClosure, ObjNative, ObjString, ObjUpvalue},
+    object::{NativeFn, Obj, ObjClosure, ObjNative, ObjString, ObjUpvalue, UpvalueState},
     table::{StringTable, Table},
     value::Value,
 };
@@ -24,6 +24,7 @@ pub(crate) struct VM {
     pub(crate) stack: Vec<Value>,
     globals: Table,
     strings: StringTable,
+    open_upvalues: Vec<Rc<RefCell<ObjUpvalue>>>,
 }
 
 pub(crate) enum InterpretResult {
@@ -39,6 +40,7 @@ impl VM {
             stack: Vec::with_capacity(STACK_MAX),
             globals: Table::new(),
             strings: StringTable::new(),
+            open_upvalues: Vec::new(),
         };
 
         vm.define_native("clock", clock_native);
@@ -146,9 +148,47 @@ impl VM {
         }
     }
 
-    fn capture_upvalue(&self, local: usize) -> Rc<ObjUpvalue> {
-        let created_upvalue = ObjUpvalue::new(local);
-        return Rc::new(created_upvalue);
+    fn capture_upvalue(&mut self, local: usize) -> Rc<RefCell<ObjUpvalue>> {
+        let mut index = self.open_upvalues.len();
+        for (i, upvalue_ref) in self.open_upvalues.iter().enumerate() {
+            let upvalue = upvalue_ref.borrow();
+            if let UpvalueState::Open(location) = upvalue.state {
+                if location == local {
+                    return upvalue_ref.clone();
+                }
+
+                if location < local {
+                    index = i;
+                    break;
+                }
+            }
+        }
+
+        let created_upvalue = Rc::new(RefCell::new(ObjUpvalue::new(local)));
+        self.open_upvalues.insert(index, created_upvalue.clone());
+        return created_upvalue;
+    }
+
+    fn close_upvalues(&mut self, last: usize) {
+        while !self.open_upvalues.is_empty() {
+            let is_closed =
+                if let UpvalueState::Open(location) = self.open_upvalues[0].borrow().state {
+                    location >= last
+                } else {
+                    false
+                };
+
+            if !is_closed {
+                break;
+            }
+
+            let upvalue_ref = self.open_upvalues.remove(0);
+            let mut upvalue = upvalue_ref.borrow_mut();
+
+            if let UpvalueState::Open(location) = upvalue.state {
+                upvalue.state = UpvalueState::Closed(self.stack[location].clone());
+            }
+        }
     }
 
     fn is_falsey(value: Value) -> bool {
@@ -223,16 +263,24 @@ impl VM {
                 Ok(OpCode::GetUpvalue) => {
                     let frame = self.frame_mut();
                     let slot = Self::read_byte(frame) as usize;
-                    let location = frame.closure.upvalues[slot].location;
-                    let value = self.stack[location].clone();
+                    let upvalue_ref = frame.closure.upvalues[slot].clone();
+                    let upvalue = upvalue_ref.borrow();
+                    let value = match &upvalue.state {
+                        UpvalueState::Open(location) => self.stack[*location].clone(),
+                        UpvalueState::Closed(closed) => closed.clone(),
+                    };
                     self.push(value);
                 }
                 Ok(OpCode::SetUpvalue) => {
                     let frame = self.frame_mut();
                     let slot = Self::read_byte(frame) as usize;
-                    let location = frame.closure.upvalues[slot].location;
+                    let upvalue_ref = frame.closure.upvalues[slot].clone();
+                    let mut upvalue = upvalue_ref.borrow_mut();
                     let value = self.peek(0);
-                    self.stack[location] = value;
+                    match &mut upvalue.state {
+                        UpvalueState::Open(location) => self.stack[*location] = value,
+                        UpvalueState::Closed(closed) => *closed = value,
+                    }
                 }
                 Ok(OpCode::Equal) => {
                     let b = self.pop();
@@ -338,8 +386,13 @@ impl VM {
                     }
                     self.push(Value::Obj(Rc::new(Obj::Closure(Rc::new(closure)))));
                 }
+                Ok(OpCode::CloseUpvalue) => {
+                    self.close_upvalues(self.stack.len() - 1);
+                    self.pop();
+                }
                 Ok(OpCode::Return) => {
                     let result = self.pop();
+                    self.close_upvalues(self.frame().slots);
                     let frame = self.frames.pop().expect("No frame to return from.");
                     if self.frames.is_empty() {
                         self.pop();
