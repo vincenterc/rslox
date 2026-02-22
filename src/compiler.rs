@@ -1,9 +1,9 @@
-use std::rc::Rc;
+use std::ptr::NonNull;
 
 use crate::{
     chunk::{Chunk, OpCode},
     debug::print_code,
-    object::{Obj, ObjFunction, ObjString},
+    object::{ObjFunction, ObjString, allocate_obj},
     scanner::{Scanner, Token, TokenType},
     table::StringTable,
     value::Value,
@@ -69,7 +69,7 @@ pub(crate) struct Compiler<'a> {
 }
 
 impl<'a> Compiler<'a> {
-    fn new(function_type: FunctionType, name: Option<Rc<ObjString>>) -> Self {
+    fn new(function_type: FunctionType, name: Option<NonNull<ObjString>>) -> Self {
         let local = Local {
             name: Token {
                 token_type: TokenType::Fun,
@@ -305,8 +305,8 @@ impl<'a> Parser<'a> {
     }
 
     fn identifier_constant(&mut self, name: &str) -> u8 {
-        let obj_string = self.strings.copy(name);
-        self.make_constant(Value::Obj(Rc::new(Obj::String(obj_string))))
+        let string = self.strings.copy(name);
+        self.make_constant(Value::from_obj(string))
     }
 
     fn identifiers_equal(a: &str, b: &str) -> bool {
@@ -516,8 +516,8 @@ impl<'a> Parser<'a> {
 
     fn string(&mut self, _can_assign: bool) {
         let content = &self.previous.lexeme[1..self.previous.lexeme.len() - 1];
-        let obj_string = self.strings.copy(content);
-        self.emit_constant(Value::Obj(Rc::new(Obj::String(obj_string))));
+        let string = self.strings.copy(content);
+        self.emit_constant(Value::from_obj(string));
     }
 
     fn named_variable(&mut self, name: &str, can_assign: bool) {
@@ -829,7 +829,7 @@ impl<'a> Parser<'a> {
         self.block();
 
         let (function, upvalues) = self.end_compiler();
-        let constant = self.make_constant(Value::Obj(Rc::new(Obj::Function(Rc::new(function)))));
+        let constant = self.make_constant(Value::from_obj(allocate_obj(function)));
         self.emit_bytes(OpCode::Closure.into(), constant);
 
         for upvalue in upvalues {
@@ -1020,7 +1020,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    pub(crate) fn compile(mut self) -> Option<Rc<ObjFunction>> {
+    pub(crate) fn compile(mut self) -> Option<NonNull<ObjFunction>> {
         self.init_compiler(FunctionType::Script);
 
         self.advance();
@@ -1031,6 +1031,6 @@ impl<'a> Parser<'a> {
 
         let had_error = self.had_error;
         let (function, _) = self.end_compiler();
-        (!had_error).then_some(Rc::new(function))
+        (!had_error).then_some(allocate_obj(function))
     }
 }

@@ -1,10 +1,12 @@
-use std::{cell::RefCell, rc::Rc, sync::OnceLock, time::Instant};
+use std::{ptr::NonNull, sync::OnceLock, time::Instant};
 
 use crate::{
     chunk::OpCode,
     compiler::{Parser, UINT8_COUNT},
     debug::trace_execution,
-    object::{NativeFn, Obj, ObjClosure, ObjNative, ObjString, ObjUpvalue, UpvalueState},
+    object::{
+        NativeFn, ObjClosure, ObjNative, ObjString, ObjType, ObjUpvalue, UpvalueState, allocate_obj,
+    },
     table::{StringTable, Table},
     value::Value,
 };
@@ -13,9 +15,15 @@ const FRAMES_MAX: usize = 64;
 const STACK_MAX: usize = FRAMES_MAX * UINT8_COUNT;
 
 pub(crate) struct CallFrame {
-    pub(crate) closure: Rc<ObjClosure>,
+    pub(crate) closure: NonNull<ObjClosure>,
     pub(crate) ip: usize,
     slots: usize,
+}
+
+impl CallFrame {
+    pub(crate) fn closure(&self) -> &ObjClosure {
+        unsafe { self.closure.as_ref() }
+    }
 }
 
 pub(crate) struct VM {
@@ -24,7 +32,7 @@ pub(crate) struct VM {
     pub(crate) stack: Vec<Value>,
     globals: Table,
     strings: StringTable,
-    open_upvalues: Vec<Rc<RefCell<ObjUpvalue>>>,
+    open_upvalues: Vec<NonNull<ObjUpvalue>>,
 }
 
 pub(crate) enum InterpretResult {
@@ -57,11 +65,11 @@ impl VM {
         eprintln!("{}", message);
 
         for frame in self.frames.iter().rev() {
-            let function = &frame.closure.function;
+            let function = frame.closure().function();
             // let instruction = frame.ip - 1;
             let instruction = frame.ip.saturating_sub(1);
             eprint!("[line {}] in ", function.chunk.lines[instruction]);
-            match &function.name {
+            match function.name() {
                 None => eprintln!("script"),
                 Some(s) => eprintln!("{}()", s.chars),
             }
@@ -73,10 +81,10 @@ impl VM {
     fn define_native(&mut self, name: &str, function: NativeFn) {
         let string = self.strings.copy(name);
         let native = ObjNative::new(function);
-        self.push(Value::Obj(Rc::new(Obj::String(string))));
-        self.push(Value::Obj(Rc::new(Obj::Native(native))));
+        self.push(Value::from_obj(string));
+        self.push(Value::from_obj(allocate_obj(native)));
         self.globals
-            .set(self.stack[0].as_string(), self.stack[1].clone());
+            .set(self.stack[0].as_string_non_null(), self.stack[1].clone());
         self.pop();
         self.pop();
     }
@@ -93,11 +101,13 @@ impl VM {
         self.stack[self.stack.len() - 1 - distance].clone()
     }
 
-    fn call(&mut self, closure: Rc<ObjClosure>, arg_count: usize) -> bool {
-        if arg_count != closure.function.arity {
+    fn call(&mut self, closure_non_null: NonNull<ObjClosure>, arg_count: usize) -> bool {
+        let closure = unsafe { closure_non_null.as_ref() };
+        if arg_count != closure.function().arity {
             self.runtime_error(&format!(
                 "Expected {} arguments but got {}.",
-                closure.function.arity, arg_count
+                closure.function().arity,
+                arg_count
             ));
             return false;
         }
@@ -115,7 +125,7 @@ impl VM {
             .and_then(|s| s.checked_sub(arg_count))
             .expect("Stack underflow: not enough values on stack for call.");
         let frame = CallFrame {
-            closure,
+            closure: closure_non_null,
             ip: 0,
             slots,
         };
@@ -125,12 +135,13 @@ impl VM {
 
     fn call_value(&mut self, callee: Value, arg_count: usize) -> bool {
         match callee {
-            Value::Obj(obj) => match obj.as_ref() {
-                Obj::Closure(closure) => {
-                    return self.call(closure.clone(), arg_count);
+            Value::Obj(obj) => match unsafe { &obj.as_ref().typ } {
+                ObjType::Closure => {
+                    let closure = obj.cast::<ObjClosure>();
+                    return self.call(closure, arg_count);
                 }
-                Obj::Native(n) => {
-                    let native = n.function;
+                ObjType::Native => {
+                    let native = unsafe { obj.cast::<ObjNative>().as_ref().function };
                     let result = native(arg_count, &self.stack[(self.stack.len() - arg_count)..]);
                     self.stack.truncate(self.stack.len() - arg_count - 1);
                     self.push(result);
@@ -148,13 +159,13 @@ impl VM {
         }
     }
 
-    fn capture_upvalue(&mut self, local: usize) -> Rc<RefCell<ObjUpvalue>> {
+    fn capture_upvalue(&mut self, local: usize) -> NonNull<ObjUpvalue> {
         let mut index = self.open_upvalues.len();
-        for (i, upvalue_ref) in self.open_upvalues.iter().enumerate() {
-            let upvalue = upvalue_ref.borrow();
+        for (i, upvalue_non_null) in self.open_upvalues.iter().enumerate() {
+            let upvalue = unsafe { upvalue_non_null.as_ref() };
             if let UpvalueState::Open(location) = upvalue.state {
                 if location == local {
-                    return upvalue_ref.clone();
+                    return *upvalue_non_null;
                 }
 
                 if location < local {
@@ -164,26 +175,27 @@ impl VM {
             }
         }
 
-        let created_upvalue = Rc::new(RefCell::new(ObjUpvalue::new(local)));
-        self.open_upvalues.insert(index, created_upvalue.clone());
+        let created_upvalue = allocate_obj(ObjUpvalue::new(local));
+        self.open_upvalues.insert(index, created_upvalue);
         return created_upvalue;
     }
 
     fn close_upvalues(&mut self, last: usize) {
         while !self.open_upvalues.is_empty() {
-            let is_closed =
-                if let UpvalueState::Open(location) = self.open_upvalues[0].borrow().state {
-                    location >= last
-                } else {
-                    false
-                };
+            let is_closed = if let UpvalueState::Open(location) =
+                unsafe { &self.open_upvalues[0].as_ref().state }
+            {
+                *location >= last
+            } else {
+                false
+            };
 
             if !is_closed {
                 break;
             }
 
-            let upvalue_ref = self.open_upvalues.remove(0);
-            let mut upvalue = upvalue_ref.borrow_mut();
+            let mut upvalue_non_null = self.open_upvalues.remove(0);
+            let upvalue = unsafe { upvalue_non_null.as_mut() };
 
             if let UpvalueState::Open(location) = upvalue.state {
                 upvalue.state = UpvalueState::Closed(self.stack[location].clone());
@@ -201,7 +213,7 @@ impl VM {
 
         let chars = format!("{}{}", a.as_cstring(), b.as_cstring());
         let result = self.strings.take(chars);
-        self.push(Value::Obj(Rc::new(Obj::String(result))));
+        self.push(Value::from_obj(result));
     }
 
     fn run(&mut self) -> InterpretResult {
@@ -239,8 +251,10 @@ impl VM {
                 Ok(OpCode::GetGlobal) => {
                     let frame = self.frame_mut();
                     let name = Self::read_string(frame);
-                    let Some(value) = self.globals.get(&name) else {
-                        self.runtime_error(&format!("Undefined variable '{}'.", name.chars));
+                    let Some(value) = self.globals.get(name) else {
+                        self.runtime_error(&format!("Undefined variable '{}'.", unsafe {
+                            &name.as_ref().chars
+                        }));
                         return InterpretResult::RuntimeError;
                     };
                     self.push(value);
@@ -254,17 +268,19 @@ impl VM {
                 Ok(OpCode::SetGlobal) => {
                     let frame = self.frame_mut();
                     let name = Self::read_string(frame);
-                    if self.globals.set(name.clone(), self.peek(0)) {
-                        self.globals.delete(&name);
-                        self.runtime_error(&format!("Undefined variable '{}'.", name.chars));
+                    if self.globals.set(name, self.peek(0)) {
+                        self.globals.delete(name);
+                        self.runtime_error(&format!("Undefined variable '{}'.", unsafe {
+                            &name.as_ref().chars
+                        }));
                         return InterpretResult::RuntimeError;
                     }
                 }
                 Ok(OpCode::GetUpvalue) => {
                     let frame = self.frame_mut();
                     let slot = Self::read_byte(frame) as usize;
-                    let upvalue_ref = frame.closure.upvalues[slot].clone();
-                    let upvalue = upvalue_ref.borrow();
+                    let upvalue_non_null = frame.closure().upvalues[slot];
+                    let upvalue = unsafe { upvalue_non_null.as_ref() };
                     let value = match &upvalue.state {
                         UpvalueState::Open(location) => self.stack[*location].clone(),
                         UpvalueState::Closed(closed) => closed.clone(),
@@ -274,8 +290,8 @@ impl VM {
                 Ok(OpCode::SetUpvalue) => {
                     let frame = self.frame_mut();
                     let slot = Self::read_byte(frame) as usize;
-                    let upvalue_ref = frame.closure.upvalues[slot].clone();
-                    let mut upvalue = upvalue_ref.borrow_mut();
+                    let mut upvalue_non_null = frame.closure().upvalues[slot].clone();
+                    let upvalue = unsafe { upvalue_non_null.as_mut() };
                     let value = self.peek(0);
                     match &mut upvalue.state {
                         UpvalueState::Open(location) => self.stack[*location] = value,
@@ -367,9 +383,9 @@ impl VM {
                     }
                 }
                 Ok(OpCode::Closure) => {
-                    let function = Self::read_constant(self.frame_mut()).as_function();
+                    let function = Self::read_constant(self.frame_mut()).as_function_non_null();
                     let mut closure = ObjClosure::new(function);
-                    for _ in 0..closure.function.upvalue_count {
+                    for _ in 0..closure.function().upvalue_count {
                         let (is_local, index) = {
                             let frame = self.frame_mut();
                             (Self::read_byte(frame), Self::read_byte(frame) as usize)
@@ -381,10 +397,10 @@ impl VM {
                         } else {
                             closure
                                 .upvalues
-                                .push(self.frame().closure.upvalues[index].clone());
+                                .push(self.frame().closure().upvalues[index]);
                         }
                     }
-                    self.push(Value::Obj(Rc::new(Obj::Closure(Rc::new(closure)))));
+                    self.push(Value::from_obj(allocate_obj(closure)));
                 }
                 Ok(OpCode::CloseUpvalue) => {
                     self.close_upvalues(self.stack.len() - 1);
@@ -415,24 +431,24 @@ impl VM {
             return InterpretResult::CompileError;
         };
 
-        self.push(Value::Obj(Rc::new(Obj::Function(function.clone()))));
-        let closure = Rc::new(ObjClosure::new(function));
+        self.push(Value::from_obj(function));
+        let closure = allocate_obj(ObjClosure::new(function));
         self.pop();
-        self.push(Value::Obj(Rc::new(Obj::Closure(closure.clone()))));
+        self.push(Value::from_obj(closure));
         self.call(closure, 0);
 
         self.run()
     }
 
     fn read_byte(frame: &mut CallFrame) -> u8 {
-        let byte = frame.closure.function.chunk.code[frame.ip];
+        let byte = frame.closure().function().chunk.code[frame.ip];
         frame.ip += 1;
         byte
     }
 
     fn read_short(frame: &mut CallFrame) -> usize {
         frame.ip += 2;
-        let chunk = &frame.closure.function.chunk;
+        let chunk = &frame.closure().function().chunk;
         let high = chunk.code[frame.ip - 2];
         let low = chunk.code[frame.ip - 1];
         // let offset = (high as u16) << 8 | low as u16;
@@ -442,12 +458,12 @@ impl VM {
 
     fn read_constant(frame: &mut CallFrame) -> Value {
         let index = Self::read_byte(frame) as usize;
-        frame.closure.function.chunk.constants.values[index].clone()
+        frame.closure().function().chunk.constants.values[index].clone()
     }
 
-    fn read_string(frame: &mut CallFrame) -> Rc<ObjString> {
+    fn read_string(frame: &mut CallFrame) -> NonNull<ObjString> {
         let value = Self::read_constant(frame);
-        value.as_string()
+        value.as_string_non_null()
     }
 
     fn binary_op<F>(&mut self, op: F) -> bool

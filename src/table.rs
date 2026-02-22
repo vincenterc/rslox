@@ -1,12 +1,18 @@
-use std::rc::Rc;
+use std::ptr::NonNull;
 
-use crate::{object::ObjString, value::Value};
+use crate::{
+    object::{ObjString, allocate_obj},
+    value::Value,
+};
 
 #[derive(Clone)]
 enum Entry {
     Empty,
     Tombstone,
-    Occupied { key: Rc<ObjString>, value: Value },
+    Occupied {
+        key: NonNull<ObjString>,
+        value: Value,
+    },
 }
 
 pub(crate) struct Table {
@@ -24,8 +30,8 @@ impl Table {
         }
     }
 
-    fn find_entry(entries: &[Entry], key: &Rc<ObjString>) -> usize {
-        let mut index = (key.hash as usize) % entries.len();
+    fn find_entry(entries: &[Entry], key: NonNull<ObjString>) -> usize {
+        let mut index = (unsafe { key.as_ref().hash } as usize) % entries.len();
         let mut tombstone: Option<usize> = None;
 
         loop {
@@ -37,7 +43,7 @@ impl Table {
                     }
                 }
                 Entry::Occupied { key: k, .. } => {
-                    if Rc::ptr_eq(k, key) {
+                    if *k == key {
                         return index;
                     }
                 }
@@ -47,7 +53,7 @@ impl Table {
         }
     }
 
-    pub(crate) fn get(&self, key: &Rc<ObjString>) -> Option<Value> {
+    pub(crate) fn get(&self, key: NonNull<ObjString>) -> Option<Value> {
         if self.count == 0 {
             return None;
         }
@@ -67,7 +73,7 @@ impl Table {
             .into_iter()
             .for_each(|entry| {
                 if let Entry::Occupied { key, value } = entry {
-                    let dest = Self::find_entry(&entries, &key);
+                    let dest = Self::find_entry(&entries, key);
                     entries[dest] = Entry::Occupied { key, value };
                     self.count += 1;
                 }
@@ -76,7 +82,7 @@ impl Table {
         self.entries = entries;
     }
 
-    pub(crate) fn set(&mut self, key: Rc<ObjString>, value: Value) -> bool {
+    pub(crate) fn set(&mut self, key: NonNull<ObjString>, value: Value) -> bool {
         if (self.count + 1) as f64 > (self.entries.len() as f64) * TABLE_MAX_LOAD {
             let capacity = if self.entries.len() < 8 {
                 8
@@ -86,7 +92,7 @@ impl Table {
             self.adjust_capacity(capacity);
         }
 
-        let index = Self::find_entry(&self.entries, &key);
+        let index = Self::find_entry(&self.entries, key);
         let entry = &mut self.entries[index];
         let is_new_key = matches!(entry, Entry::Empty | Entry::Tombstone);
         if matches!(entry, Entry::Empty) {
@@ -97,7 +103,7 @@ impl Table {
         is_new_key
     }
 
-    pub(crate) fn delete(&mut self, key: &Rc<ObjString>) -> bool {
+    pub(crate) fn delete(&mut self, key: NonNull<ObjString>) -> bool {
         if self.count == 0 {
             return false;
         }
@@ -132,25 +138,25 @@ impl StringTable {
         }
     }
 
-    pub(crate) fn take(&mut self, chars: String) -> Rc<ObjString> {
+    pub(crate) fn take(&mut self, chars: String) -> NonNull<ObjString> {
         let hash = ObjString::hash_string(&chars);
 
         match self.find(&chars, hash) {
-            Some(s) => s.clone(),
+            Some(s) => s,
             None => self.allocate_string(chars, hash),
         }
     }
 
-    pub(crate) fn copy(&mut self, chars: &str) -> Rc<ObjString> {
+    pub(crate) fn copy(&mut self, chars: &str) -> NonNull<ObjString> {
         let hash = ObjString::hash_string(chars);
 
         match self.find(chars, hash) {
-            Some(s) => s.clone(),
+            Some(s) => s,
             None => self.allocate_string(chars.to_owned(), hash),
         }
     }
 
-    fn find(&self, chars: &str, hash: u32) -> Option<&Rc<ObjString>> {
+    fn find(&self, chars: &str, hash: u32) -> Option<NonNull<ObjString>> {
         if self.table.count == 0 {
             return None;
         }
@@ -161,8 +167,9 @@ impl StringTable {
                 Entry::Empty => return None,
                 Entry::Tombstone => {}
                 Entry::Occupied { key, .. } => {
-                    if key.hash == hash && key.chars == chars {
-                        return Some(key);
+                    let s = unsafe { key.as_ref() };
+                    if s.hash == hash && s.chars == chars {
+                        return Some(*key);
                     }
                 }
             }
@@ -171,9 +178,9 @@ impl StringTable {
         }
     }
 
-    fn allocate_string(&mut self, chars: String, hash: u32) -> Rc<ObjString> {
-        let string = Rc::new(ObjString::new(chars, hash));
-        self.table.set(string.clone(), Value::Nil);
+    fn allocate_string(&mut self, chars: String, hash: u32) -> NonNull<ObjString> {
+        let string = allocate_obj(ObjString::new(chars, hash));
+        self.table.set(string, Value::Nil);
         string
     }
 }

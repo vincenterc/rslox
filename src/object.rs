@@ -1,111 +1,109 @@
-use std::rc::Rc;
-use std::{cell::RefCell, fmt};
+use std::fmt;
+use std::ptr::NonNull;
 
 use crate::{chunk::Chunk, value::Value};
 // use std::hash::{DefaultHasher, Hash, Hasher};
 
-pub(crate) enum Obj {
-    Closure(Rc<ObjClosure>),
-    Function(Rc<ObjFunction>),
-    Native(ObjNative),
-    String(Rc<ObjString>),
-    Upvalue(ObjUpvalue),
+#[derive(PartialEq)]
+pub(crate) enum ObjType {
+    Closure,
+    Function,
+    Native,
+    String,
+    Upvalue,
 }
 
-impl Obj {
-    pub(crate) fn is_string(&self) -> bool {
-        matches!(self, Obj::String(_))
-    }
-
-    pub(crate) fn as_function(&self) -> Rc<ObjFunction> {
-        let Obj::Function(f) = self else {
-            panic!("Object is not a function.");
-        };
-        f.clone()
-    }
-
-    pub(crate) fn as_string(&self) -> Rc<ObjString> {
-        let Obj::String(s) = self else {
-            panic!("Object is not a string.");
-        };
-        s.clone()
-    }
-
-    pub(crate) fn as_cstring(&self) -> &String {
-        let Obj::String(s) = self else {
-            panic!("Object is not a string.");
-        };
-        &s.chars
-    }
+#[repr(C)]
+pub(crate) struct Obj {
+    pub(crate) typ: ObjType,
 }
 
-impl PartialEq for Obj {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Obj::String(a), Obj::String(b)) => Rc::ptr_eq(a, b),
-            _ => false,
+pub(crate) fn print_object(f: &mut fmt::Formatter, obj: NonNull<Obj>) -> fmt::Result {
+    unsafe {
+        match obj.as_ref().typ {
+            ObjType::Closure => {
+                print_function(f, obj.cast::<ObjClosure>().as_ref().function.as_ref())
+            }
+            ObjType::Function => print_function(f, obj.cast::<ObjFunction>().as_ref()),
+            ObjType::Native => write!(f, "<native fn>"),
+            ObjType::String => {
+                write!(f, "{}", &obj.cast::<ObjString>().as_ref().chars)
+            }
+            ObjType::Upvalue => write!(f, "upvalue"),
         }
     }
 }
 
-impl fmt::Display for Obj {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        match self {
-            Obj::Closure(c) => print_function(f, &c.function),
-            Obj::Function(fun) => print_function(f, fun),
-            Obj::Native(_) => write!(f, "<native fn>"),
-            Obj::String(s) => write!(f, "{}", s.chars),
-            Obj::Upvalue(_) => write!(f, "upvalue"),
-        }
-    }
-}
-
-fn print_function(f: &mut fmt::Formatter, function: &Rc<ObjFunction>) -> fmt::Result {
+fn print_function(f: &mut fmt::Formatter, function: &ObjFunction) -> fmt::Result {
     if let Some(s) = &function.name {
-        write!(f, "<fn {}>", s.chars)
+        write!(f, "<fn {}>", unsafe { &s.as_ref().chars })
     } else {
         write!(f, "<script>")
     }
 }
 
+#[repr(C)]
 pub(crate) struct ObjFunction {
+    header: Obj,
     pub(crate) arity: usize,
     pub(crate) upvalue_count: usize,
     pub(crate) chunk: Chunk,
-    pub(crate) name: Option<Rc<ObjString>>,
+    pub(crate) name: Option<NonNull<ObjString>>,
 }
 
 impl ObjFunction {
-    pub(crate) fn new(name: Option<Rc<ObjString>>) -> Self {
+    pub(crate) fn new(name: Option<NonNull<ObjString>>) -> Self {
         Self {
+            header: Obj {
+                typ: ObjType::Function,
+            },
             arity: 0,
             upvalue_count: 0,
             name,
             chunk: Chunk::new(),
         }
     }
+
+    pub(crate) fn name(&self) -> Option<&ObjString> {
+        unsafe { self.name.map(|n| n.as_ref()) }
+    }
 }
 
 pub(crate) type NativeFn = fn(usize, &[Value]) -> Value;
 
+#[repr(C)]
 pub(crate) struct ObjNative {
+    header: Obj,
     pub(crate) function: NativeFn,
 }
 
 impl ObjNative {
     pub(crate) fn new(function: NativeFn) -> Self {
-        Self { function }
+        Self {
+            header: Obj {
+                typ: ObjType::Native,
+            },
+            function,
+        }
     }
 }
 
+#[repr(C)]
 pub(crate) struct ObjString {
+    header: Obj,
     pub(crate) chars: String,
     pub(crate) hash: u32,
 }
 
 impl ObjString {
     pub(crate) fn new(chars: String, hash: u32) -> Self {
-        Self { chars, hash }
+        Self {
+            header: Obj {
+                typ: ObjType::String,
+            },
+            chars,
+            hash,
+        }
     }
 
     pub(crate) fn hash_string(chars: &str) -> u32 {
@@ -129,28 +127,47 @@ pub(crate) enum UpvalueState {
     Closed(Value),
 }
 
+#[repr(C)]
 pub(crate) struct ObjUpvalue {
+    header: Obj,
     pub(crate) state: UpvalueState,
 }
 
 impl ObjUpvalue {
     pub(crate) fn new(slot: usize) -> Self {
         Self {
+            header: Obj {
+                typ: ObjType::Upvalue,
+            },
             state: UpvalueState::Open(slot),
         }
     }
 }
 
+#[repr(C)]
 pub(crate) struct ObjClosure {
-    pub(crate) function: Rc<ObjFunction>,
-    pub(crate) upvalues: Vec<Rc<RefCell<ObjUpvalue>>>,
+    header: Obj,
+    pub(crate) function: NonNull<ObjFunction>,
+    pub(crate) upvalues: Vec<NonNull<ObjUpvalue>>,
 }
 
 impl ObjClosure {
-    pub(crate) fn new(function: Rc<ObjFunction>) -> Self {
+    pub(crate) fn new(function: NonNull<ObjFunction>) -> Self {
         Self {
+            header: Obj {
+                typ: ObjType::Closure,
+            },
             function,
             upvalues: Vec::new(),
         }
     }
+
+    pub(crate) fn function(&self) -> &ObjFunction {
+        unsafe { self.function.as_ref() }
+    }
+}
+
+pub(crate) fn allocate_obj<T>(obj: T) -> NonNull<T> {
+    let boxed = Box::new(obj);
+    unsafe { NonNull::new_unchecked(Box::into_raw(boxed)) }
 }

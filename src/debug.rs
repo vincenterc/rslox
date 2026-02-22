@@ -121,7 +121,7 @@ pub(crate) fn trace_execution(vm: &mut VM) {
     }
     println!();
     let frame = vm.frame();
-    disassemble_instruction(&frame.closure.function.chunk, frame.ip);
+    disassemble_instruction(&frame.closure().function().chunk, frame.ip);
 }
 
 #[cfg(not(feature = "debug_trace_execution"))]
@@ -134,10 +134,7 @@ pub(crate) fn print_code(parser: &Parser) {
     if !parser.had_error {
         disassemble_chunk(
             &function.chunk,
-            function
-                .name
-                .as_deref()
-                .map_or("<script>", |s| s.chars.as_str()),
+            function.name().map_or("<script>", |s| s.chars.as_str()),
         );
     }
 }
