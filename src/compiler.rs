@@ -5,8 +5,8 @@ use crate::{
     debug::print_code,
     object::{Obj, ObjFunction, ObjString},
     scanner::{Scanner, Token, TokenType},
-    table::StringTable,
     value::Value,
+    vm::VM,
 };
 
 pub(crate) const UINT8_COUNT: usize = (u8::MAX as usize) + 1;
@@ -93,25 +93,26 @@ impl<'a> Compiler<'a> {
 }
 
 pub(crate) struct Parser<'a> {
-    scanner: Scanner<'a>,
-    compilers: Vec<Compiler<'a>>,
     current: Token<'a>,
     previous: Token<'a>,
     pub(crate) had_error: bool,
     panic_mode: bool,
-    strings: &'a mut StringTable,
+
+    scanner: Scanner<'a>,
+    compilers: Vec<Compiler<'a>>,
+    vm: &'a mut VM,
 }
 
 impl<'a> Parser<'a> {
-    pub(crate) fn new(source: &'a str, strings: &'a mut StringTable) -> Self {
+    pub(crate) fn new(source: &'a str, vm: &'a mut VM) -> Self {
         Self {
-            scanner: Scanner::new(source),
-            compilers: Vec::new(),
             current: Token::default(),
             previous: Token::default(),
             had_error: false,
             panic_mode: false,
-            strings,
+            scanner: Scanner::new(source),
+            compilers: Vec::new(),
+            vm,
         }
     }
 
@@ -266,7 +267,7 @@ impl<'a> Parser<'a> {
 
     fn init_compiler(&mut self, function_type: FunctionType) {
         let name = if function_type != FunctionType::Script {
-            Some(self.strings.copy(self.previous.lexeme))
+            Some(self.vm.strings.copy(self.previous.lexeme))
         } else {
             None
         };
@@ -305,7 +306,7 @@ impl<'a> Parser<'a> {
     }
 
     fn identifier_constant(&mut self, name: &str) -> u8 {
-        let obj_string = self.strings.copy(name);
+        let obj_string = self.vm.strings.copy(name);
         self.make_constant(Value::Obj(Rc::new(Obj::String(obj_string))))
     }
 
@@ -516,7 +517,7 @@ impl<'a> Parser<'a> {
 
     fn string(&mut self, _can_assign: bool) {
         let content = &self.previous.lexeme[1..self.previous.lexeme.len() - 1];
-        let obj_string = self.strings.copy(content);
+        let obj_string = self.vm.strings.copy(content);
         self.emit_constant(Value::Obj(Rc::new(Obj::String(obj_string))));
     }
 
