@@ -31,7 +31,7 @@ pub(crate) struct VM {
 
     pub(crate) stack: Vec<Value>,
     globals: Table,
-    strings: StringTable,
+    pub(crate) strings: StringTable,
     open_upvalues: Vec<NonNull<ObjUpvalue>>,
 }
 
@@ -426,7 +426,7 @@ impl VM {
     }
 
     pub(crate) fn interpret(&mut self, source: &str) -> InterpretResult {
-        let parser = Parser::new(source, &mut self.strings);
+        let parser = Parser::new(source, self);
         let Some(function) = parser.compile() else {
             return InterpretResult::CompileError;
         };
