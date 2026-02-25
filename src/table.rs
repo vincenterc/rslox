@@ -3,15 +3,15 @@ use std::rc::Rc;
 use crate::{object::ObjString, value::Value};
 
 #[derive(Clone)]
-enum Entry {
+pub(crate) enum Entry {
     Empty,
     Tombstone,
     Occupied { key: Rc<ObjString>, value: Value },
 }
 
 pub(crate) struct Table {
-    count: usize,
-    entries: Vec<Entry>,
+    pub(crate) count: usize,
+    pub(crate) entries: Vec<Entry>,
 }
 
 const TABLE_MAX_LOAD: f64 = 0.75;
@@ -118,62 +118,5 @@ impl Table {
                 self.set(key.clone(), value.clone());
             }
         });
-    }
-}
-
-pub(crate) struct StringTable {
-    table: Table,
-}
-
-impl StringTable {
-    pub(crate) fn new() -> Self {
-        Self {
-            table: Table::new(),
-        }
-    }
-
-    pub(crate) fn take(&mut self, chars: String) -> Rc<ObjString> {
-        let hash = ObjString::hash_string(&chars);
-
-        match self.find(&chars, hash) {
-            Some(s) => s.clone(),
-            None => self.allocate_string(chars, hash),
-        }
-    }
-
-    pub(crate) fn copy(&mut self, chars: &str) -> Rc<ObjString> {
-        let hash = ObjString::hash_string(chars);
-
-        match self.find(chars, hash) {
-            Some(s) => s.clone(),
-            None => self.allocate_string(chars.to_owned(), hash),
-        }
-    }
-
-    fn find(&self, chars: &str, hash: u32) -> Option<&Rc<ObjString>> {
-        if self.table.count == 0 {
-            return None;
-        }
-
-        let mut index = (hash as usize) % self.table.entries.len();
-        loop {
-            match &self.table.entries[index] {
-                Entry::Empty => return None,
-                Entry::Tombstone => {}
-                Entry::Occupied { key, .. } => {
-                    if key.hash == hash && key.chars == chars {
-                        return Some(key);
-                    }
-                }
-            }
-
-            index = (index + 1) % self.table.entries.len();
-        }
-    }
-
-    fn allocate_string(&mut self, chars: String, hash: u32) -> Rc<ObjString> {
-        let string = Rc::new(ObjString::new(chars, hash));
-        self.table.set(string.clone(), Value::Nil);
-        string
     }
 }
