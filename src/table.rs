@@ -6,7 +6,7 @@ use crate::{
 };
 
 #[derive(Clone)]
-enum Entry {
+pub(crate) enum Entry {
     Empty,
     Tombstone,
     Occupied {
@@ -16,8 +16,8 @@ enum Entry {
 }
 
 pub(crate) struct Table {
-    count: usize,
-    entries: Vec<Entry>,
+    pub(crate) count: usize,
+    pub(crate) entries: Vec<Entry>,
 }
 
 const TABLE_MAX_LOAD: f64 = 0.75;
@@ -124,63 +124,5 @@ impl Table {
                 self.set(key.clone(), value.clone());
             }
         });
-    }
-}
-
-pub(crate) struct StringTable {
-    table: Table,
-}
-
-impl StringTable {
-    pub(crate) fn new() -> Self {
-        Self {
-            table: Table::new(),
-        }
-    }
-
-    pub(crate) fn take(&mut self, chars: String) -> NonNull<ObjString> {
-        let hash = ObjString::hash_string(&chars);
-
-        match self.find(&chars, hash) {
-            Some(s) => s,
-            None => self.allocate_string(chars, hash),
-        }
-    }
-
-    pub(crate) fn copy(&mut self, chars: &str) -> NonNull<ObjString> {
-        let hash = ObjString::hash_string(chars);
-
-        match self.find(chars, hash) {
-            Some(s) => s,
-            None => self.allocate_string(chars.to_owned(), hash),
-        }
-    }
-
-    fn find(&self, chars: &str, hash: u32) -> Option<NonNull<ObjString>> {
-        if self.table.count == 0 {
-            return None;
-        }
-
-        let mut index = (hash as usize) % self.table.entries.len();
-        loop {
-            match &self.table.entries[index] {
-                Entry::Empty => return None,
-                Entry::Tombstone => {}
-                Entry::Occupied { key, .. } => {
-                    let s = unsafe { key.as_ref() };
-                    if s.hash == hash && s.chars == chars {
-                        return Some(*key);
-                    }
-                }
-            }
-
-            index = (index + 1) % self.table.entries.len();
-        }
-    }
-
-    fn allocate_string(&mut self, chars: String, hash: u32) -> NonNull<ObjString> {
-        let string = allocate_obj(ObjString::new(chars, hash));
-        self.table.set(string, Value::Nil);
-        string
     }
 }

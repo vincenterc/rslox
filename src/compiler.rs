@@ -267,7 +267,7 @@ impl<'a> Parser<'a> {
 
     fn init_compiler(&mut self, function_type: FunctionType) {
         let name = if function_type != FunctionType::Script {
-            Some(self.vm.strings.copy(self.previous.lexeme))
+            Some(self.vm.copy_string(self.previous.lexeme))
         } else {
             None
         };
@@ -306,7 +306,7 @@ impl<'a> Parser<'a> {
     }
 
     fn identifier_constant(&mut self, name: &str) -> u8 {
-        let string = self.vm.strings.copy(name);
+        let string = self.vm.copy_string(name);
         self.make_constant(Value::from_obj(string))
     }
 
@@ -517,7 +517,7 @@ impl<'a> Parser<'a> {
 
     fn string(&mut self, _can_assign: bool) {
         let content = &self.previous.lexeme[1..self.previous.lexeme.len() - 1];
-        let string = self.vm.strings.copy(content);
+        let string = self.vm.copy_string(content);
         self.emit_constant(Value::from_obj(string));
     }
 

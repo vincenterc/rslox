@@ -7,7 +7,7 @@ use crate::{
     object::{
         NativeFn, ObjClosure, ObjNative, ObjString, ObjType, ObjUpvalue, UpvalueState, allocate_obj,
     },
-    table::{StringTable, Table},
+    table::{Entry, Table},
     value::Value,
 };
 
@@ -31,7 +31,7 @@ pub(crate) struct VM {
 
     pub(crate) stack: Vec<Value>,
     globals: Table,
-    pub(crate) strings: StringTable,
+    pub(crate) strings: Table,
     open_upvalues: Vec<NonNull<ObjUpvalue>>,
 }
 
@@ -47,7 +47,7 @@ impl VM {
             frames: Vec::with_capacity(FRAMES_MAX),
             stack: Vec::with_capacity(STACK_MAX),
             globals: Table::new(),
-            strings: StringTable::new(),
+            strings: Table::new(),
             open_upvalues: Vec::new(),
         };
 
@@ -79,7 +79,7 @@ impl VM {
     }
 
     fn define_native(&mut self, name: &str, function: NativeFn) {
-        let string = self.strings.copy(name);
+        let string = self.copy_string(name);
         let native = ObjNative::new(function);
         self.push(Value::from_obj(string));
         self.push(Value::from_obj(allocate_obj(native)));
@@ -212,7 +212,7 @@ impl VM {
         let a = self.pop();
 
         let chars = format!("{}{}", a.as_cstring(), b.as_cstring());
-        let result = self.strings.take(chars);
+        let result = self.take_string(chars);
         self.push(Value::from_obj(result));
     }
 
@@ -488,6 +488,52 @@ impl VM {
     #[inline]
     fn frame_mut(&mut self) -> &mut CallFrame {
         self.frames.last_mut().expect("No call frame.")
+    }
+
+    pub(crate) fn take_string(&mut self, chars: String) -> NonNull<ObjString> {
+        let hash = ObjString::hash_string(&chars);
+
+        match self.find(&chars, hash) {
+            Some(s) => s,
+            None => self.allocate_string(chars, hash),
+        }
+    }
+
+    pub(crate) fn copy_string(&mut self, chars: &str) -> NonNull<ObjString> {
+        let hash = ObjString::hash_string(chars);
+
+        match self.find(chars, hash) {
+            Some(s) => s,
+            None => self.allocate_string(chars.to_owned(), hash),
+        }
+    }
+
+    fn find(&self, chars: &str, hash: u32) -> Option<NonNull<ObjString>> {
+        if self.strings.count == 0 {
+            return None;
+        }
+
+        let mut index = (hash as usize) % self.strings.entries.len();
+        loop {
+            match &self.strings.entries[index] {
+                Entry::Empty => return None,
+                Entry::Tombstone => {}
+                Entry::Occupied { key, .. } => {
+                    let s = unsafe { key.as_ref() };
+                    if s.hash == hash && s.chars == chars {
+                        return Some(*key);
+                    }
+                }
+            }
+
+            index = (index + 1) % self.strings.entries.len();
+        }
+    }
+
+    fn allocate_string(&mut self, chars: String, hash: u32) -> NonNull<ObjString> {
+        let string = allocate_obj(ObjString::new(chars, hash));
+        self.strings.set(string, Value::Nil);
+        string
     }
 }
 
