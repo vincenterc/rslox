@@ -220,14 +220,10 @@ impl VM {
         loop {
             trace_execution(self);
 
-            let instruction = {
-                let frame = self.frame_mut();
-                Self::read_byte(frame)
-            };
+            let instruction = self.read_byte();
             match OpCode::try_from(instruction) {
                 Ok(OpCode::Constant) => {
-                    let frame = self.frame_mut();
-                    let constant = Self::read_constant(frame);
+                    let constant = self.read_constant();
                     self.push(constant);
                 }
                 Ok(OpCode::Nil) => self.push(Value::Nil),
@@ -237,20 +233,17 @@ impl VM {
                     self.pop();
                 }
                 Ok(OpCode::GetLocal) => {
-                    let frame = self.frame_mut();
-                    let start = frame.slots;
-                    let offset = Self::read_byte(frame);
-                    self.push(self.stack[start + offset as usize].clone());
+                    let slot_offset = self.read_byte() as usize;
+                    let slot_start = self.frame().slots;
+                    self.push(self.stack[slot_start + slot_offset].clone());
                 }
                 Ok(OpCode::SetLocal) => {
-                    let frame = self.frame_mut();
-                    let start = frame.slots;
-                    let offset = Self::read_byte(frame);
-                    self.stack[start + offset as usize] = self.peek(0);
+                    let slot_offset = self.read_byte() as usize;
+                    let slot_start = self.frame().slots;
+                    self.stack[slot_start + slot_offset] = self.peek(0);
                 }
                 Ok(OpCode::GetGlobal) => {
-                    let frame = self.frame_mut();
-                    let name = Self::read_string(frame);
+                    let name = self.read_string();
                     let Some(value) = self.globals.get(name) else {
                         self.runtime_error(&format!("Undefined variable '{}'.", unsafe {
                             &name.as_ref().chars
@@ -260,14 +253,12 @@ impl VM {
                     self.push(value);
                 }
                 Ok(OpCode::DefineGlobal) => {
-                    let frame = self.frame_mut();
-                    let name = Self::read_string(frame);
+                    let name = self.read_string();
                     self.globals.set(name, self.peek(0));
                     self.pop();
                 }
                 Ok(OpCode::SetGlobal) => {
-                    let frame = self.frame_mut();
-                    let name = Self::read_string(frame);
+                    let name = self.read_string();
                     if self.globals.set(name, self.peek(0)) {
                         self.globals.delete(name);
                         self.runtime_error(&format!("Undefined variable '{}'.", unsafe {
@@ -277,9 +268,8 @@ impl VM {
                     }
                 }
                 Ok(OpCode::GetUpvalue) => {
-                    let frame = self.frame_mut();
-                    let slot = Self::read_byte(frame) as usize;
-                    let upvalue_non_null = frame.closure().upvalues[slot];
+                    let slot = self.read_byte() as usize;
+                    let upvalue_non_null = self.frame().closure().upvalues[slot];
                     let upvalue = unsafe { upvalue_non_null.as_ref() };
                     let value = match &upvalue.state {
                         UpvalueState::Open(location) => self.stack[*location].clone(),
@@ -288,9 +278,8 @@ impl VM {
                     self.push(value);
                 }
                 Ok(OpCode::SetUpvalue) => {
-                    let frame = self.frame_mut();
-                    let slot = Self::read_byte(frame) as usize;
-                    let mut upvalue_non_null = frame.closure().upvalues[slot].clone();
+                    let slot = self.read_byte() as usize;
+                    let mut upvalue_non_null = self.frame().closure().upvalues[slot].clone();
                     let upvalue = unsafe { upvalue_non_null.as_mut() };
                     let value = self.peek(0);
                     match &mut upvalue.state {
@@ -358,38 +347,34 @@ impl VM {
                     println!("{}", self.pop());
                 }
                 Ok(OpCode::Jump) => {
+                    let offset = self.read_short();
                     let frame = self.frame_mut();
-                    let offset = Self::read_short(frame);
                     frame.ip += offset;
                 }
                 Ok(OpCode::JumpIfFalse) => {
                     let value = self.peek(0);
+                    let offset = self.read_short();
                     let frame = self.frame_mut();
-                    let offset = Self::read_short(frame);
                     if Self::is_falsey(value) {
                         frame.ip += offset;
                     }
                 }
                 Ok(OpCode::Loop) => {
+                    let offset = self.read_short();
                     let frame = self.frame_mut();
-                    let offset = Self::read_short(frame);
                     frame.ip -= offset;
                 }
                 Ok(OpCode::Call) => {
-                    let frame = self.frame_mut();
-                    let arg_count = Self::read_byte(frame) as usize;
+                    let arg_count = self.read_byte() as usize;
                     if !self.call_value(self.peek(arg_count), arg_count) {
                         return InterpretResult::RuntimeError;
                     }
                 }
                 Ok(OpCode::Closure) => {
-                    let function = Self::read_constant(self.frame_mut()).as_function_non_null();
+                    let function = self.read_constant().as_function_non_null();
                     let mut closure = ObjClosure::new(function);
                     for _ in 0..closure.function().upvalue_count {
-                        let (is_local, index) = {
-                            let frame = self.frame_mut();
-                            (Self::read_byte(frame), Self::read_byte(frame) as usize)
-                        };
+                        let (is_local, index) = { (self.read_byte(), self.read_byte() as usize) };
                         if is_local == 1 {
                             closure
                                 .upvalues
@@ -440,13 +425,15 @@ impl VM {
         self.run()
     }
 
-    fn read_byte(frame: &mut CallFrame) -> u8 {
+    fn read_byte(&mut self) -> u8 {
+        let frame = self.frame_mut();
         let byte = frame.closure().function().chunk.code[frame.ip];
         frame.ip += 1;
         byte
     }
 
-    fn read_short(frame: &mut CallFrame) -> usize {
+    fn read_short(&mut self) -> usize {
+        let frame = self.frame_mut();
         frame.ip += 2;
         let chunk = &frame.closure().function().chunk;
         let high = chunk.code[frame.ip - 2];
@@ -456,13 +443,13 @@ impl VM {
         u16::from_be_bytes([high, low]) as usize
     }
 
-    fn read_constant(frame: &mut CallFrame) -> Value {
-        let index = Self::read_byte(frame) as usize;
-        frame.closure().function().chunk.constants.values[index].clone()
+    fn read_constant(&mut self) -> Value {
+        let index = self.read_byte() as usize;
+        self.frame().closure().function().chunk.constants.values[index].clone()
     }
 
-    fn read_string(frame: &mut CallFrame) -> NonNull<ObjString> {
-        let value = Self::read_constant(frame);
+    fn read_string(&mut self) -> NonNull<ObjString> {
+        let value = self.read_constant();
         value.as_string_non_null()
     }
 
