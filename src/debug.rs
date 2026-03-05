@@ -1,21 +1,29 @@
 use crate::chunk::{Chunk, OpCode};
 use crate::compiler::Parser;
+use crate::object::ObjSlot;
 use crate::vm::VM;
 
-pub(crate) fn disassemble_chunk(chunk: &Chunk, name: &str) {
+pub(crate) fn disassemble_chunk(chunk: &Chunk, name: &str, objects: &[Option<ObjSlot>]) {
     println!("== {name} ==");
 
     let mut offset = 0;
     while offset < chunk.code.len() {
-        offset = disassemble_instruction(chunk, offset);
+        offset = disassemble_instruction(chunk, offset, objects);
     }
 }
 
-fn constant_instruction(name: &str, chunk: &Chunk, offset: usize) -> usize {
+fn constant_instruction(
+    name: &str,
+    chunk: &Chunk,
+    offset: usize,
+    objects: &[Option<ObjSlot>],
+) -> usize {
     let constant = chunk.code[offset + 1] as usize;
     println!(
         "{:<16} {:4} '{}'",
-        name, constant, chunk.constants.values[constant]
+        name,
+        constant,
+        chunk.constants.values[constant].display_with(objects)
     );
     offset + 2
 }
@@ -43,7 +51,7 @@ fn jump_instruction(name: &str, sign: i16, chunk: &Chunk, offset: usize) -> usiz
     offset + 3
 }
 
-fn disassemble_instruction(chunk: &Chunk, mut offset: usize) -> usize {
+fn disassemble_instruction(chunk: &Chunk, mut offset: usize, objects: &[Option<ObjSlot>]) -> usize {
     print!("{offset:04} ");
     if offset > 0 && chunk.lines[offset] == chunk.lines[offset - 1] {
         print!("   | ");
@@ -53,16 +61,18 @@ fn disassemble_instruction(chunk: &Chunk, mut offset: usize) -> usize {
 
     let instruction = chunk.code[offset];
     match OpCode::try_from(instruction) {
-        Ok(OpCode::Constant) => constant_instruction("OP_CONSTANT", chunk, offset),
+        Ok(OpCode::Constant) => constant_instruction("OP_CONSTANT", chunk, offset, objects),
         Ok(OpCode::Nil) => simple_instruction("OP_NIL", offset),
         Ok(OpCode::True) => simple_instruction("OP_TRUE", offset),
         Ok(OpCode::False) => simple_instruction("OP_FALSE", offset),
         Ok(OpCode::Pop) => simple_instruction("OP_POP", offset),
         Ok(OpCode::GetLocal) => byte_instruction("OP_GET_LOCAL", chunk, offset),
         Ok(OpCode::SetLocal) => byte_instruction("OP_SET_LOCAL", chunk, offset),
-        Ok(OpCode::GetGlobal) => constant_instruction("OP_GET_GLOBAL", chunk, offset),
-        Ok(OpCode::DefineGlobal) => constant_instruction("OP_DEFINE_GLOBAL", chunk, offset),
-        Ok(OpCode::SetGlobal) => constant_instruction("OP_SET_GLOBAL", chunk, offset),
+        Ok(OpCode::GetGlobal) => constant_instruction("OP_GET_GLOBAL", chunk, offset, objects),
+        Ok(OpCode::DefineGlobal) => {
+            constant_instruction("OP_DEFINE_GLOBAL", chunk, offset, objects)
+        }
+        Ok(OpCode::SetGlobal) => constant_instruction("OP_SET_GLOBAL", chunk, offset, objects),
         Ok(OpCode::GetUpvalue) => byte_instruction("OP_GET_UPVALUE", chunk, offset),
         Ok(OpCode::SetUpvalue) => byte_instruction("OP_SET_UPVALUE", chunk, offset),
         Ok(OpCode::Equal) => simple_instruction("OP_EQUAL", offset),
@@ -85,10 +95,14 @@ fn disassemble_instruction(chunk: &Chunk, mut offset: usize) -> usize {
             offset += 1;
             println!(
                 "{:<16} {:4} {}",
-                "OP_CLOSURE", constant, chunk.constants.values[constant]
+                "OP_CLOSURE",
+                constant,
+                chunk.constants.values[constant].display_with(objects)
             );
 
-            let function = chunk.constants.values[constant].as_function();
+            let function = chunk.constants.values[constant]
+                .as_obj_idx()
+                .as_function(objects);
             for _ in 0..function.upvalue_count {
                 let is_local = chunk.code[offset];
                 offset += 1;
@@ -117,11 +131,20 @@ fn disassemble_instruction(chunk: &Chunk, mut offset: usize) -> usize {
 pub(crate) fn trace_execution(vm: &mut VM) {
     print!("          ");
     for slot in &vm.stack {
-        print!("[ {slot} ]");
+        print!("[ {} ]", slot.display_with(&vm.objects));
     }
     println!();
     let frame = vm.frame();
-    disassemble_instruction(&frame.closure.function.chunk, frame.ip);
+    disassemble_instruction(
+        &frame
+            .closure
+            .as_closure(&vm.objects)
+            .function
+            .as_function(&vm.objects)
+            .chunk,
+        frame.ip,
+        &vm.objects,
+    );
 }
 
 #[cfg(not(feature = "debug_trace_execution"))]
@@ -136,8 +159,8 @@ pub(crate) fn print_code(parser: &Parser) {
             &function.chunk,
             function
                 .name
-                .as_deref()
-                .map_or("<script>", |s| s.chars.as_str()),
+                .map_or("<script>", |s| s.as_cstring(&parser.vm.objects)),
+            &parser.vm.objects,
         );
     }
 }

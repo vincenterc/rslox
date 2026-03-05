@@ -1,70 +1,158 @@
-use std::rc::Rc;
-use std::{cell::RefCell, fmt};
+use std::num::NonZeroUsize;
 
 use crate::{chunk::Chunk, value::Value};
 // use std::hash::{DefaultHasher, Hash, Hasher};
 
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct ObjIdx(pub(crate) NonZeroUsize);
+
+impl ObjIdx {
+    #[inline]
+    pub(crate) fn is_string(self, objects: &[Option<ObjSlot>]) -> bool {
+        self.as_obj_slot(objects).obj.is_string()
+    }
+
+    #[inline]
+    pub(crate) fn as_obj_slot(self, objects: &[Option<ObjSlot>]) -> &ObjSlot {
+        objects[usize::from(self)]
+            .as_ref()
+            .expect("ObjIdx is invalid.")
+    }
+
+    #[inline]
+    pub(crate) fn as_obj_slot_mut(self, objects: &mut [Option<ObjSlot>]) -> &mut ObjSlot {
+        objects[usize::from(self)]
+            .as_mut()
+            .expect("ObjIdx is invalid.")
+    }
+
+    #[inline]
+    pub(crate) fn as_closure(self, objects: &[Option<ObjSlot>]) -> &ObjClosure {
+        self.as_obj_slot(objects).obj.as_closure()
+    }
+
+    #[inline]
+    pub(crate) fn as_function(self, objects: &[Option<ObjSlot>]) -> &ObjFunction {
+        self.as_obj_slot(objects).obj.as_function()
+    }
+
+    #[inline]
+    pub(crate) fn as_string(self, objects: &[Option<ObjSlot>]) -> &ObjString {
+        self.as_obj_slot(objects).obj.as_string()
+    }
+
+    #[inline]
+    pub(crate) fn as_cstring(self, objects: &[Option<ObjSlot>]) -> &str {
+        &self.as_string(objects).chars
+    }
+
+    #[inline]
+    pub(crate) fn as_upvalue(self, objects: &[Option<ObjSlot>]) -> &ObjUpvalue {
+        self.as_obj_slot(objects).obj.as_upvalue()
+    }
+
+    #[inline]
+    pub(crate) fn as_upvalue_mut(self, objects: &mut [Option<ObjSlot>]) -> &mut ObjUpvalue {
+        self.as_obj_slot_mut(objects).obj.as_upvalue_mut()
+    }
+
+    pub(crate) fn display_with(self, objects: &[Option<ObjSlot>]) -> String {
+        self.as_obj_slot(objects).obj.display_with(objects)
+    }
+}
+
+impl From<usize> for ObjIdx {
+    fn from(value: usize) -> Self {
+        Self(NonZeroUsize::new(value).expect("Non zero integer is expected."))
+    }
+}
+
+impl From<ObjIdx> for usize {
+    fn from(value: ObjIdx) -> Self {
+        value.0.get()
+    }
+}
+
+pub(crate) struct ObjSlot {
+    pub(crate) obj: Obj,
+}
+
+impl ObjSlot {
+    pub(crate) fn new(obj: Obj) -> Self {
+        Self { obj }
+    }
+}
+
 pub(crate) enum Obj {
-    Closure(Rc<ObjClosure>),
-    Function(Rc<ObjFunction>),
+    Closure(ObjClosure),
+    Function(ObjFunction),
     Native(ObjNative),
-    String(Rc<ObjString>),
+    String(ObjString),
     Upvalue(ObjUpvalue),
 }
 
 impl Obj {
-    pub(crate) fn is_string(&self) -> bool {
+    #[inline]
+    fn is_string(&self) -> bool {
         matches!(self, Obj::String(_))
     }
 
-    pub(crate) fn as_function(&self) -> Rc<ObjFunction> {
+    #[inline]
+    fn as_closure(&self) -> &ObjClosure {
+        let Obj::Closure(c) = self else {
+            panic!("Object is not a closure.");
+        };
+        c
+    }
+
+    #[inline]
+    fn as_function(&self) -> &ObjFunction {
         let Obj::Function(f) = self else {
             panic!("Object is not a function.");
         };
-        f.clone()
+        f
     }
 
-    pub(crate) fn as_string(&self) -> Rc<ObjString> {
+    #[inline]
+    fn as_string(&self) -> &ObjString {
         let Obj::String(s) = self else {
             panic!("Object is not a string.");
         };
-        s.clone()
+        s
     }
 
-    pub(crate) fn as_cstring(&self) -> &String {
-        let Obj::String(s) = self else {
-            panic!("Object is not a string.");
+    #[inline]
+    fn as_upvalue(&self) -> &ObjUpvalue {
+        let Obj::Upvalue(u) = self else {
+            panic!("Object is not an upvalue.");
         };
-        &s.chars
+        u
     }
-}
 
-impl PartialEq for Obj {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Obj::String(a), Obj::String(b)) => Rc::ptr_eq(a, b),
-            _ => false,
-        }
+    #[inline]
+    fn as_upvalue_mut(&mut self) -> &mut ObjUpvalue {
+        let Obj::Upvalue(u) = self else {
+            panic!("Object is not an upvalue.");
+        };
+        u
     }
-}
 
-impl fmt::Display for Obj {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+    fn display_with(&self, objects: &[Option<ObjSlot>]) -> String {
         match self {
-            Obj::Closure(c) => print_function(f, &c.function),
-            Obj::Function(fun) => print_function(f, fun),
-            Obj::Native(_) => write!(f, "<native fn>"),
-            Obj::String(s) => write!(f, "{}", s.chars),
-            Obj::Upvalue(_) => write!(f, "upvalue"),
+            Obj::Closure(c) => print_function(c.function.as_function(objects), objects),
+            Obj::Function(fun) => print_function(fun, objects),
+            Obj::Native(_) => "<native fn>".to_string(),
+            Obj::String(s) => s.chars.clone(),
+            Obj::Upvalue(_) => "upvalue".to_string(),
         }
     }
 }
 
-fn print_function(f: &mut fmt::Formatter, function: &Rc<ObjFunction>) -> fmt::Result {
-    if let Some(s) = &function.name {
-        write!(f, "<fn {}>", s.chars)
+fn print_function(function: &ObjFunction, objects: &[Option<ObjSlot>]) -> String {
+    if let Some(s) = function.name {
+        format!("<fn {}>", s.as_cstring(objects))
     } else {
-        write!(f, "<script>")
+        "<script>".to_string()
     }
 }
 
@@ -72,11 +160,11 @@ pub(crate) struct ObjFunction {
     pub(crate) arity: usize,
     pub(crate) upvalue_count: usize,
     pub(crate) chunk: Chunk,
-    pub(crate) name: Option<Rc<ObjString>>,
+    pub(crate) name: Option<ObjIdx>,
 }
 
 impl ObjFunction {
-    pub(crate) fn new(name: Option<Rc<ObjString>>) -> Self {
+    pub(crate) fn new(name: Option<ObjIdx>) -> Self {
         Self {
             arity: 0,
             upvalue_count: 0,
@@ -142,12 +230,12 @@ impl ObjUpvalue {
 }
 
 pub(crate) struct ObjClosure {
-    pub(crate) function: Rc<ObjFunction>,
-    pub(crate) upvalues: Vec<Rc<RefCell<ObjUpvalue>>>,
+    pub(crate) function: ObjIdx,
+    pub(crate) upvalues: Vec<ObjIdx>,
 }
 
 impl ObjClosure {
-    pub(crate) fn new(function: Rc<ObjFunction>) -> Self {
+    pub(crate) fn new(function: ObjIdx) -> Self {
         Self {
             function,
             upvalues: Vec::new(),

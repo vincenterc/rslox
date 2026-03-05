@@ -1,10 +1,12 @@
-use std::{cell::RefCell, rc::Rc, sync::OnceLock, time::Instant};
+use std::{sync::OnceLock, time::Instant};
 
 use crate::{
     chunk::OpCode,
     compiler::{Parser, UINT8_COUNT},
     debug::trace_execution,
-    object::{NativeFn, Obj, ObjClosure, ObjNative, ObjString, ObjUpvalue, UpvalueState},
+    object::{
+        NativeFn, Obj, ObjClosure, ObjIdx, ObjNative, ObjSlot, ObjString, ObjUpvalue, UpvalueState,
+    },
     table::{Entry, Table},
     value::Value,
 };
@@ -13,7 +15,7 @@ const FRAMES_MAX: usize = 64;
 const STACK_MAX: usize = FRAMES_MAX * UINT8_COUNT;
 
 pub(crate) struct CallFrame {
-    pub(crate) closure: Rc<ObjClosure>,
+    pub(crate) closure: ObjIdx,
     pub(crate) ip: usize,
     slots: usize,
 }
@@ -24,7 +26,9 @@ pub(crate) struct VM {
     pub(crate) stack: Vec<Value>,
     globals: Table,
     pub(crate) strings: Table,
-    open_upvalues: Vec<Rc<RefCell<ObjUpvalue>>>,
+    open_upvalues: Vec<ObjIdx>,
+
+    pub(crate) objects: Vec<Option<ObjSlot>>,
 }
 
 pub(crate) enum InterpretResult {
@@ -41,6 +45,7 @@ impl VM {
             globals: Table::new(),
             strings: Table::new(),
             open_upvalues: Vec::new(),
+            objects: vec![None],
         };
 
         vm.define_native("clock", clock_native);
@@ -57,13 +62,17 @@ impl VM {
         eprintln!("{}", message);
 
         for frame in self.frames.iter().rev() {
-            let function = &frame.closure.function;
+            let function = frame
+                .closure
+                .as_closure(&self.objects)
+                .function
+                .as_function(&self.objects);
             // let instruction = frame.ip - 1;
             let instruction = frame.ip.saturating_sub(1);
             eprint!("[line {}] in ", function.chunk.lines[instruction]);
             match &function.name {
                 None => eprintln!("script"),
-                Some(s) => eprintln!("{}()", s.chars),
+                Some(s) => eprintln!("{}()", s.as_cstring(&self.objects)),
             }
         }
 
@@ -71,12 +80,15 @@ impl VM {
     }
 
     fn define_native(&mut self, name: &str, function: NativeFn) {
-        let string = self.copy_string(name);
+        let string_idx = self.copy_string(name);
         let native = ObjNative::new(function);
-        self.push(Value::Obj(Rc::new(Obj::String(string))));
-        self.push(Value::Obj(Rc::new(Obj::Native(native))));
+        let native_idx = self.allocate_obj(ObjSlot::new(Obj::Native(native)));
+        self.push(Value::Obj(string_idx));
+        self.push(Value::Obj(native_idx));
+        let string_idx = self.stack[0].as_obj_idx();
+        let string_hash = string_idx.as_string(&self.objects).hash;
         self.globals
-            .set(self.stack[0].as_string(), self.stack[1].clone());
+            .set(string_idx, self.stack[1].clone(), string_hash);
         self.pop();
         self.pop();
     }
@@ -93,11 +105,16 @@ impl VM {
         self.stack[self.stack.len() - 1 - distance].clone()
     }
 
-    fn call(&mut self, closure: Rc<ObjClosure>, arg_count: usize) -> bool {
-        if arg_count != closure.function.arity {
+    fn call(&mut self, closure: ObjIdx, arg_count: usize) -> bool {
+        let arity = closure
+            .as_closure(&self.objects)
+            .function
+            .as_function(&self.objects)
+            .arity;
+        if arg_count != arity {
             self.runtime_error(&format!(
                 "Expected {} arguments but got {}.",
-                closure.function.arity, arg_count
+                arity, arg_count
             ));
             return false;
         }
@@ -125,9 +142,9 @@ impl VM {
 
     fn call_value(&mut self, callee: Value, arg_count: usize) -> bool {
         match callee {
-            Value::Obj(obj) => match obj.as_ref() {
-                Obj::Closure(closure) => {
-                    return self.call(closure.clone(), arg_count);
+            Value::Obj(obj_idx) => match &obj_idx.as_obj_slot(&self.objects).obj {
+                Obj::Closure(_) => {
+                    return self.call(obj_idx, arg_count);
                 }
                 Obj::Native(n) => {
                     let native = n.function;
@@ -148,13 +165,13 @@ impl VM {
         }
     }
 
-    fn capture_upvalue(&mut self, local: usize) -> Rc<RefCell<ObjUpvalue>> {
+    fn capture_upvalue(&mut self, local: usize) -> ObjIdx {
         let mut index = self.open_upvalues.len();
-        for (i, upvalue_ref) in self.open_upvalues.iter().enumerate() {
-            let upvalue = upvalue_ref.borrow();
+        for (i, upvalue_idx) in self.open_upvalues.iter().enumerate() {
+            let upvalue = upvalue_idx.as_upvalue(&self.objects);
             if let UpvalueState::Open(location) = upvalue.state {
                 if location == local {
-                    return upvalue_ref.clone();
+                    return *upvalue_idx;
                 }
 
                 if location < local {
@@ -164,26 +181,28 @@ impl VM {
             }
         }
 
-        let created_upvalue = Rc::new(RefCell::new(ObjUpvalue::new(local)));
-        self.open_upvalues.insert(index, created_upvalue.clone());
-        return created_upvalue;
+        let created_upvalue_idx =
+            self.allocate_obj(ObjSlot::new(Obj::Upvalue(ObjUpvalue::new(local))));
+        self.open_upvalues.insert(index, created_upvalue_idx);
+        return created_upvalue_idx;
     }
 
     fn close_upvalues(&mut self, last: usize) {
         while !self.open_upvalues.is_empty() {
-            let is_closed =
-                if let UpvalueState::Open(location) = self.open_upvalues[0].borrow().state {
-                    location >= last
-                } else {
-                    false
-                };
+            let is_closed = if let UpvalueState::Open(location) =
+                self.open_upvalues[0].as_upvalue(&self.objects).state
+            {
+                location >= last
+            } else {
+                false
+            };
 
             if !is_closed {
                 break;
             }
 
-            let upvalue_ref = self.open_upvalues.remove(0);
-            let mut upvalue = upvalue_ref.borrow_mut();
+            let upvalue_idx = self.open_upvalues.remove(0);
+            let upvalue = upvalue_idx.as_upvalue_mut(&mut self.objects);
 
             if let UpvalueState::Open(location) = upvalue.state {
                 upvalue.state = UpvalueState::Closed(self.stack[location].clone());
@@ -199,9 +218,13 @@ impl VM {
         let b = self.pop();
         let a = self.pop();
 
-        let chars = format!("{}{}", a.as_cstring(), b.as_cstring());
+        let chars = format!(
+            "{}{}",
+            a.as_obj_idx().as_cstring(&self.objects),
+            b.as_obj_idx().as_cstring(&self.objects)
+        );
         let result = self.take_string(chars);
-        self.push(Value::Obj(Rc::new(Obj::String(result))));
+        self.push(Value::Obj(result));
     }
 
     fn run(&mut self) -> InterpretResult {
@@ -231,30 +254,33 @@ impl VM {
                     self.stack[slot_start + slot_offset] = self.peek(0);
                 }
                 Ok(OpCode::GetGlobal) => {
-                    let name = self.read_string();
-                    let Some(value) = self.globals.get(&name) else {
+                    let name_idx = self.read_string();
+                    let name = name_idx.as_string(&self.objects);
+                    let Some(value) = self.globals.get(name_idx, name.hash) else {
                         self.runtime_error(&format!("Undefined variable '{}'.", name.chars));
                         return InterpretResult::RuntimeError;
                     };
                     self.push(value);
                 }
                 Ok(OpCode::DefineGlobal) => {
-                    let name = self.read_string();
-                    self.globals.set(name, self.peek(0));
+                    let name_idx = self.read_string();
+                    let name_hash = name_idx.as_string(&self.objects).hash;
+                    self.globals.set(name_idx, self.peek(0), name_hash);
                     self.pop();
                 }
                 Ok(OpCode::SetGlobal) => {
-                    let name = self.read_string();
-                    if self.globals.set(name.clone(), self.peek(0)) {
-                        self.globals.delete(&name);
+                    let name_idx = self.read_string();
+                    let name = name_idx.as_string(&self.objects);
+                    if self.globals.set(name_idx, self.peek(0), name.hash) {
+                        self.globals.delete(name_idx, name.hash);
                         self.runtime_error(&format!("Undefined variable '{}'.", name.chars));
                         return InterpretResult::RuntimeError;
                     }
                 }
                 Ok(OpCode::GetUpvalue) => {
                     let slot = self.read_byte() as usize;
-                    let upvalue_ref = self.frame().closure.upvalues[slot].clone();
-                    let upvalue = upvalue_ref.borrow();
+                    let upvalue_idx = self.frame().closure.as_closure(&self.objects).upvalues[slot];
+                    let upvalue = upvalue_idx.as_upvalue(&self.objects);
                     let value = match &upvalue.state {
                         UpvalueState::Open(location) => self.stack[*location].clone(),
                         UpvalueState::Closed(closed) => closed.clone(),
@@ -263,9 +289,9 @@ impl VM {
                 }
                 Ok(OpCode::SetUpvalue) => {
                     let slot = self.read_byte() as usize;
-                    let upvalue_ref = self.frame().closure.upvalues[slot].clone();
-                    let mut upvalue = upvalue_ref.borrow_mut();
                     let value = self.peek(0);
+                    let upvalue_idx = self.frame().closure.as_closure(&self.objects).upvalues[slot];
+                    let upvalue = upvalue_idx.as_upvalue_mut(&mut self.objects);
                     match &mut upvalue.state {
                         UpvalueState::Open(location) => self.stack[*location] = value,
                         UpvalueState::Closed(closed) => *closed = value,
@@ -287,7 +313,9 @@ impl VM {
                     }
                 }
                 Ok(OpCode::Add) => {
-                    if self.peek(0).is_string() && self.peek(1).is_string() {
+                    if self.peek(0).is_string(&self.objects)
+                        && self.peek(1).is_string(&self.objects)
+                    {
                         self.concatenate();
                     } else if self.peek(0).is_number() && self.peek(1).is_number() {
                         let b = self.pop().as_number();
@@ -328,7 +356,7 @@ impl VM {
                     self.push(Value::Number(-value));
                 }
                 Ok(OpCode::Print) => {
-                    println!("{}", self.pop());
+                    println!("{}", self.pop().display_with(&self.objects));
                 }
                 Ok(OpCode::Jump) => {
                     let offset = self.read_short();
@@ -355,23 +383,22 @@ impl VM {
                     }
                 }
                 Ok(OpCode::Closure) => {
-                    let function = self.read_constant().as_function();
+                    let function = self.read_constant().as_obj_idx();
                     let mut closure = ObjClosure::new(function);
-                    for _ in 0..closure.function.upvalue_count {
-                        let (is_local, index) = {
-                            (self.read_byte(), self.read_byte() as usize)
-                        };
+                    for _ in 0..closure.function.as_function(&self.objects).upvalue_count {
+                        let (is_local, index) = { (self.read_byte(), self.read_byte() as usize) };
                         if is_local == 1 {
                             closure
                                 .upvalues
                                 .push(self.capture_upvalue(self.frame().slots + index));
                         } else {
-                            closure
-                                .upvalues
-                                .push(self.frame().closure.upvalues[index].clone());
+                            closure.upvalues.push(
+                                self.frame().closure.as_closure(&self.objects).upvalues[index],
+                            );
                         }
                     }
-                    self.push(Value::Obj(Rc::new(Obj::Closure(Rc::new(closure)))));
+                    let closure_idx = self.allocate_obj(ObjSlot::new(Obj::Closure(closure)));
+                    self.push(Value::Obj(closure_idx));
                 }
                 Ok(OpCode::CloseUpvalue) => {
                     self.close_upvalues(self.stack.len() - 1);
@@ -402,28 +429,43 @@ impl VM {
             return InterpretResult::CompileError;
         };
 
-        self.push(Value::Obj(Rc::new(Obj::Function(function.clone()))));
-        let closure = Rc::new(ObjClosure::new(function));
+        let function_idx = self.allocate_obj(ObjSlot::new(Obj::Function(function)));
+        self.push(Value::Obj(function_idx));
+        let closure = ObjClosure::new(function_idx);
+        let closure_idx = self.allocate_obj(ObjSlot::new(Obj::Closure(closure)));
         self.pop();
-        self.push(Value::Obj(Rc::new(Obj::Closure(closure.clone()))));
-        self.call(closure, 0);
+        self.push(Value::Obj(closure_idx));
+        self.call(closure_idx, 0);
 
         self.run()
     }
 
     fn read_byte(&mut self) -> u8 {
         let frame = self.frame_mut();
-        let byte = frame.closure.function.chunk.code[frame.ip];
+        let ip = frame.ip;
         frame.ip += 1;
+        let byte = frame
+            .closure
+            .as_closure(&self.objects)
+            .function
+            .as_function(&self.objects)
+            .chunk
+            .code[ip];
         byte
     }
 
     fn read_short(&mut self) -> usize {
         let frame = self.frame_mut();
         frame.ip += 2;
-        let chunk = &frame.closure.function.chunk;
-        let high = chunk.code[frame.ip - 2];
-        let low = chunk.code[frame.ip - 1];
+        let ip = frame.ip;
+        let chunk = &frame
+            .closure
+            .as_closure(&self.objects)
+            .function
+            .as_function(&self.objects)
+            .chunk;
+        let high = chunk.code[ip - 2];
+        let low = chunk.code[ip - 1];
         // let offset = (high as u16) << 8 | low as u16;
         // offset as usize
         u16::from_be_bytes([high, low]) as usize
@@ -431,12 +473,20 @@ impl VM {
 
     fn read_constant(&mut self) -> Value {
         let index = self.read_byte() as usize;
-        self.frame().closure.function.chunk.constants.values[index].clone()
+        self.frame()
+            .closure
+            .as_closure(&self.objects)
+            .function
+            .as_function(&self.objects)
+            .chunk
+            .constants
+            .values[index]
+            .clone()
     }
 
-    fn read_string(&mut self) -> Rc<ObjString> {
+    fn read_string(&mut self) -> ObjIdx {
         let value = self.read_constant();
-        value.as_string()
+        value.as_obj_idx()
     }
 
     fn binary_op<F>(&mut self, op: F) -> bool
@@ -463,25 +513,25 @@ impl VM {
         self.frames.last_mut().expect("No call frame.")
     }
 
-    pub(crate) fn take_string(&mut self, chars: String) -> Rc<ObjString> {
+    pub(crate) fn take_string(&mut self, chars: String) -> ObjIdx {
         let hash = ObjString::hash_string(&chars);
 
         match self.find(&chars, hash) {
-            Some(s) => s.clone(),
+            Some(s) => s,
             None => self.allocate_string(chars, hash),
         }
     }
 
-    pub(crate) fn copy_string(&mut self, chars: &str) -> Rc<ObjString> {
+    pub(crate) fn copy_string(&mut self, chars: &str) -> ObjIdx {
         let hash = ObjString::hash_string(chars);
 
         match self.find(chars, hash) {
-            Some(s) => s.clone(),
+            Some(s) => s,
             None => self.allocate_string(chars.to_owned(), hash),
         }
     }
 
-    fn find(&self, chars: &str, hash: u32) -> Option<&Rc<ObjString>> {
+    fn find(&self, chars: &str, hash: u32) -> Option<ObjIdx> {
         if self.strings.count == 0 {
             return None;
         }
@@ -492,8 +542,10 @@ impl VM {
                 Entry::Empty => return None,
                 Entry::Tombstone => {}
                 Entry::Occupied { key, .. } => {
-                    if key.hash == hash && key.chars == chars {
-                        return Some(key);
+                    if key.as_string(&self.objects).hash == hash
+                        && key.as_cstring(&self.objects) == chars
+                    {
+                        return Some(*key);
                     }
                 }
             }
@@ -502,10 +554,16 @@ impl VM {
         }
     }
 
-    fn allocate_string(&mut self, chars: String, hash: u32) -> Rc<ObjString> {
-        let string = Rc::new(ObjString::new(chars, hash));
-        self.strings.set(string.clone(), Value::Nil);
-        string
+    pub(crate) fn allocate_obj(&mut self, obj: ObjSlot) -> ObjIdx {
+        let idx = self.objects.len();
+        self.objects.push(Some(obj));
+        idx.into()
+    }
+
+    fn allocate_string(&mut self, chars: String, hash: u32) -> ObjIdx {
+        let string_idx = self.allocate_obj(ObjSlot::new(Obj::String(ObjString::new(chars, hash))));
+        self.strings.set(string_idx, Value::Nil, hash);
+        string_idx
     }
 }
 

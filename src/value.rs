@@ -1,13 +1,11 @@
-use std::{fmt, rc::Rc};
-
-use crate::object::{Obj, ObjFunction, ObjString};
+use crate::object::{ObjIdx, ObjSlot};
 
 #[derive(Clone)]
 pub(crate) enum Value {
     Bool(bool),
     Nil,
     Number(f64),
-    Obj(Rc<Obj>),
+    Obj(ObjIdx),
 }
 
 impl Value {
@@ -23,18 +21,18 @@ impl Value {
         matches!(self, Value::Number(_))
     }
 
-    pub(crate) fn is_string(&self) -> bool {
+    pub(crate) fn is_string(&self, objects: &[Option<ObjSlot>]) -> bool {
         match self {
-            Value::Obj(obj) => obj.is_string(),
+            Value::Obj(obj_idx) => obj_idx.is_string(objects),
             _ => false,
         }
     }
 
-    fn as_obj(&self) -> &Rc<Obj> {
-        let Value::Obj(obj) = self else {
+    pub(crate) fn as_obj_idx(&self) -> ObjIdx {
+        let Value::Obj(obj_idx) = self else {
             panic!("Value is not an object.");
         };
-        obj
+        *obj_idx
     }
 
     pub(crate) fn as_bool(&self) -> bool {
@@ -51,26 +49,12 @@ impl Value {
         *n
     }
 
-    pub(crate) fn as_function(&self) -> Rc<ObjFunction> {
-        self.as_obj().as_function()
-    }
-
-    pub(crate) fn as_string(&self) -> Rc<ObjString> {
-        self.as_obj().as_string()
-    }
-
-    pub(crate) fn as_cstring(&self) -> &String {
-        self.as_obj().as_cstring()
-    }
-}
-
-impl fmt::Display for Value {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+    pub(crate) fn display_with(&self, objects: &[Option<ObjSlot>]) -> String {
         match self {
-            Value::Bool(b) => write!(f, "{}", b),
-            Value::Nil => write!(f, "nil"),
-            Value::Number(n) => write!(f, "{}", n),
-            Value::Obj(obj) => write!(f, "{}", obj),
+            Value::Bool(b) => b.to_string(),
+            Value::Nil => "nil".to_string(),
+            Value::Number(n) => n.to_string(),
+            Value::Obj(obj_idx) => obj_idx.display_with(objects),
         }
     }
 }
