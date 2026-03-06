@@ -124,7 +124,13 @@ impl<'a> Parser<'a> {
         self.compilers.last_mut().expect("No compiler.")
     }
 
-    fn current_chunk(&mut self) -> &mut Chunk {
+    #[inline]
+    fn current_chunk(&self) -> &Chunk {
+        &self.current_compiler().function.chunk
+    }
+
+    #[inline]
+    fn current_chunk_mut(&mut self) -> &mut Chunk {
         &mut self.current_compiler_mut().function.chunk
     }
 
@@ -198,7 +204,7 @@ impl<'a> Parser<'a> {
 
     fn emit_byte(&mut self, byte: u8) {
         let line = self.previous.line;
-        self.current_chunk().write(byte, line);
+        self.current_chunk_mut().write(byte, line);
     }
 
     fn emit_bytes(&mut self, byte1: u8, byte2: u8) {
@@ -233,7 +239,7 @@ impl<'a> Parser<'a> {
     }
 
     fn make_constant(&mut self, value: Value) -> u8 {
-        let constant = self.current_chunk().add_constant(value);
+        let constant = self.current_chunk_mut().add_constant(value);
         if constant > u8::MAX as usize {
             self.error("Too many constants in one chunk.");
             return 0;
@@ -259,8 +265,8 @@ impl<'a> Parser<'a> {
         // self.current_chunk().code[offset] = ((jump >> 8) & 0xff) as u8;
         // self.current_chunk().code[offset + 1] = (jump & 0xff) as u8;
         let [high, low] = (jump as u16).to_be_bytes();
-        self.current_chunk().code[offset] = high;
-        self.current_chunk().code[offset + 1] = low;
+        self.current_chunk_mut().code[offset] = high;
+        self.current_chunk_mut().code[offset + 1] = low;
     }
 
     fn init_compiler(&mut self, function_type: FunctionType) {
