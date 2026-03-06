@@ -55,7 +55,7 @@ impl Table {
 
         let index = Self::find_entry(&self.entries, key, hash);
         match &self.entries[index] {
-            Entry::Occupied { value, .. } => return Some(value.clone()),
+            Entry::Occupied { value, .. } => return Some(*value),
             _ => return None,
         }
     }
@@ -116,7 +116,7 @@ impl Table {
     fn _add_all(&mut self, from: &Table, objects: &[Option<ObjSlot>]) {
         from.entries.iter().for_each(|entry| {
             if let Entry::Occupied { key, value } = entry {
-                self.set(key.clone(), value.clone(), key.as_string(objects).hash);
+                self.set(*key, *value, key.as_string(objects).hash);
             }
         });
     }

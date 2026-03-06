@@ -1,6 +1,6 @@
 use crate::object::{ObjIdx, ObjSlot};
 
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 pub(crate) enum Value {
     Bool(bool),
     Nil,

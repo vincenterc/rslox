@@ -88,7 +88,7 @@ impl VM {
         let string_idx = self.stack[0].as_obj_idx();
         let string_hash = string_idx.as_string(&self.objects).hash;
         self.globals
-            .set(string_idx, self.stack[1].clone(), string_hash);
+            .set(string_idx, self.stack[1], string_hash);
         self.pop();
         self.pop();
     }
@@ -102,7 +102,7 @@ impl VM {
     }
 
     fn peek(&self, distance: usize) -> Value {
-        self.stack[self.stack.len() - 1 - distance].clone()
+        self.stack[self.stack.len() - 1 - distance]
     }
 
     fn call(&mut self, closure: ObjIdx, arg_count: usize) -> bool {
@@ -205,7 +205,7 @@ impl VM {
             let upvalue = upvalue_idx.as_upvalue_mut(&mut self.objects);
 
             if let UpvalueState::Open(location) = upvalue.state {
-                upvalue.state = UpvalueState::Closed(self.stack[location].clone());
+                upvalue.state = UpvalueState::Closed(self.stack[location]);
             }
         }
     }
@@ -246,7 +246,7 @@ impl VM {
                 Ok(OpCode::GetLocal) => {
                     let slot_offset = self.read_byte() as usize;
                     let slot_start = self.frame().slots;
-                    self.push(self.stack[slot_start + slot_offset].clone());
+                    self.push(self.stack[slot_start + slot_offset]);
                 }
                 Ok(OpCode::SetLocal) => {
                     let slot_offset = self.read_byte() as usize;
@@ -282,8 +282,8 @@ impl VM {
                     let upvalue_idx = self.frame().closure.as_closure(&self.objects).upvalues[slot];
                     let upvalue = upvalue_idx.as_upvalue(&self.objects);
                     let value = match &upvalue.state {
-                        UpvalueState::Open(location) => self.stack[*location].clone(),
-                        UpvalueState::Closed(closed) => closed.clone(),
+                        UpvalueState::Open(location) => self.stack[*location],
+                        UpvalueState::Closed(closed) => *closed,
                     };
                     self.push(value);
                 }
@@ -481,7 +481,6 @@ impl VM {
             .chunk
             .constants
             .values[index]
-            .clone()
     }
 
     fn read_string(&mut self) -> ObjIdx {

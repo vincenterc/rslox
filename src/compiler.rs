@@ -384,7 +384,7 @@ impl<'a> Parser<'a> {
             return;
         }
 
-        let name = self.previous.clone();
+        let name = self.previous;
         let mut has_existed = false;
         for local in self.current_compiler().locals.iter().rev() {
             if local.depth != -1 && local.depth < self.current_compiler().scope_depth {
