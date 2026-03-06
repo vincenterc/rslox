@@ -37,6 +37,11 @@ impl ObjIdx {
     }
 
     #[inline]
+    pub(crate) fn as_function_mut(self, objects: &mut [Option<ObjSlot>]) -> &mut ObjFunction {
+        self.as_obj_slot_mut(objects).obj.as_function_mut()
+    }
+
+    #[inline]
     pub(crate) fn as_string(self, objects: &[Option<ObjSlot>]) -> &ObjString {
         self.as_obj_slot(objects).obj.as_string()
     }
@@ -107,6 +112,14 @@ impl Obj {
 
     #[inline]
     fn as_function(&self) -> &ObjFunction {
+        let Obj::Function(f) = self else {
+            panic!("Object is not a function.");
+        };
+        f
+    }
+
+    #[inline]
+    fn as_function_mut(&mut self) -> &mut ObjFunction {
         let Obj::Function(f) = self else {
             panic!("Object is not a function.");
         };

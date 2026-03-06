@@ -58,7 +58,7 @@ pub(crate) enum FunctionType {
 }
 
 pub(crate) struct Compiler<'a> {
-    pub(crate) function: ObjFunction,
+    pub(crate) function: ObjIdx,
     function_type: FunctionType,
 
     locals: Vec<Local<'a>>,
@@ -67,7 +67,7 @@ pub(crate) struct Compiler<'a> {
 }
 
 impl<'a> Compiler<'a> {
-    fn new(function_type: FunctionType, function_name: Option<ObjIdx>) -> Self {
+    fn new(function_type: FunctionType, function: ObjIdx) -> Self {
         let local = Local {
             name: Token {
                 token_type: TokenType::Fun,
@@ -81,7 +81,7 @@ impl<'a> Compiler<'a> {
         locals.push(local);
 
         Self {
-            function: ObjFunction::new(function_name),
+            function,
             function_type,
             locals,
             upvalues: Vec::new(),
@@ -126,12 +126,20 @@ impl<'a> Parser<'a> {
 
     #[inline]
     fn current_chunk(&self) -> &Chunk {
-        &self.current_compiler().function.chunk
+        &self
+            .current_compiler()
+            .function
+            .as_function(&self.vm.objects)
+            .chunk
     }
 
     #[inline]
     fn current_chunk_mut(&mut self) -> &mut Chunk {
-        &mut self.current_compiler_mut().function.chunk
+        &mut self
+            .current_compiler_mut()
+            .function
+            .as_function_mut(&mut self.vm.objects)
+            .chunk
     }
 
     fn error_at(&mut self, is_current: bool, message: &str) {
@@ -270,15 +278,19 @@ impl<'a> Parser<'a> {
     }
 
     fn init_compiler(&mut self, function_type: FunctionType) {
-        let name = if function_type != FunctionType::Script {
+        let function_name = if function_type != FunctionType::Script {
             Some(self.vm.copy_string(self.previous.lexeme))
         } else {
             None
         };
-        self.compilers.push(Compiler::new(function_type, name));
+        let function_idx = self
+            .vm
+            .allocate_obj(ObjSlot::new(Obj::Function(ObjFunction::new(function_name))));
+        self.compilers
+            .push(Compiler::new(function_type, function_idx));
     }
 
-    fn end_compiler(&mut self) -> (ObjFunction, Vec<Upvalue>) {
+    fn end_compiler(&mut self) -> (ObjIdx, Vec<Upvalue>) {
         self.emit_return();
 
         print_code(&self);
@@ -349,7 +361,10 @@ impl<'a> Parser<'a> {
         }
 
         compiler.upvalues.push(Upvalue { index, is_local });
-        compiler.function.upvalue_count = count + 1;
+        compiler
+            .function
+            .as_function_mut(&mut self.vm.objects)
+            .upvalue_count = count + 1;
         return count;
     }
 
@@ -817,8 +832,17 @@ impl<'a> Parser<'a> {
         self.consume(TokenType::LeftParen, "Expect '(' after function name.");
         if !self.check(TokenType::RightParen) {
             loop {
-                self.current_compiler_mut().function.arity += 1;
-                if self.current_compiler().function.arity > 255 {
+                self.current_compiler_mut()
+                    .function
+                    .as_function_mut(&mut self.vm.objects)
+                    .arity += 1;
+                if self
+                    .current_compiler()
+                    .function
+                    .as_function(&self.vm.objects)
+                    .arity
+                    > 255
+                {
                     self.error_at_current("Can't have more than 255 parameters.");
                 }
                 let constant = self.parse_variable("Expect parameter name.");
@@ -833,8 +857,7 @@ impl<'a> Parser<'a> {
         self.consume(TokenType::LeftBrace, "Expect '{' before function body.");
         self.block();
 
-        let (function, upvalues) = self.end_compiler();
-        let function_idx = self.vm.allocate_obj(ObjSlot::new(Obj::Function(function)));
+        let (function_idx, upvalues) = self.end_compiler();
         let constant = self.make_constant(Value::Obj(function_idx));
         self.emit_bytes(OpCode::Closure.into(), constant);
 
@@ -1026,7 +1049,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    pub(crate) fn compile(mut self) -> Option<ObjFunction> {
+    pub(crate) fn compile(mut self) -> Option<ObjIdx> {
         self.init_compiler(FunctionType::Script);
 
         self.advance();
@@ -1036,7 +1059,7 @@ impl<'a> Parser<'a> {
         }
 
         let had_error = self.had_error;
-        let (function, _) = self.end_compiler();
-        (!had_error).then_some(function)
+        let (function_idx, _) = self.end_compiler();
+        (!had_error).then_some(function_idx)
     }
 }

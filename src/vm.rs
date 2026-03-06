@@ -87,8 +87,7 @@ impl VM {
         self.push(Value::Obj(native_idx));
         let string_idx = self.stack[0].as_obj_idx();
         let string_hash = string_idx.as_string(&self.objects).hash;
-        self.globals
-            .set(string_idx, self.stack[1], string_hash);
+        self.globals.set(string_idx, self.stack[1], string_hash);
         self.pop();
         self.pop();
     }
@@ -425,11 +424,10 @@ impl VM {
 
     pub(crate) fn interpret(&mut self, source: &str) -> InterpretResult {
         let parser = Parser::new(source, self);
-        let Some(function) = parser.compile() else {
+        let Some(function_idx) = parser.compile() else {
             return InterpretResult::CompileError;
         };
 
-        let function_idx = self.allocate_obj(ObjSlot::new(Obj::Function(function)));
         self.push(Value::Obj(function_idx));
         let closure = ObjClosure::new(function_idx);
         let closure_idx = self.allocate_obj(ObjSlot::new(Obj::Closure(closure)));
