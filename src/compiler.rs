@@ -4,7 +4,7 @@ use crate::{
     chunk::{Chunk, OpCode},
     debug::print_code,
     object::{ObjFunction, ObjString, allocate_obj},
-    scanner::{Scanner, Token, TokenType},
+    scanner::{Lexeme, Scanner, Token, TokenType},
     value::Value,
     vm::VM,
 };
@@ -42,8 +42,8 @@ struct ParseRule<'a> {
     precedence: Precedence,
 }
 
-struct Local<'a> {
-    name: Token<'a>,
+struct Local {
+    name: Token,
     depth: i32,
     is_captured: bool,
 }
@@ -59,21 +59,21 @@ pub(crate) enum FunctionType {
     Script,
 }
 
-pub(crate) struct Compiler<'a> {
+pub(crate) struct Compiler {
     pub(crate) function: ObjFunction,
     function_type: FunctionType,
 
-    locals: Vec<Local<'a>>,
+    locals: Vec<Local>,
     upvalues: Vec<Upvalue>,
     scope_depth: i32,
 }
 
-impl<'a> Compiler<'a> {
+impl Compiler {
     fn new(function_type: FunctionType, name: Option<NonNull<ObjString>>) -> Self {
         let local = Local {
             name: Token {
                 token_type: TokenType::Fun,
-                lexeme: "",
+                lexeme: Lexeme::Static(""),
                 line: 0,
             },
             depth: 0,
@@ -93,13 +93,12 @@ impl<'a> Compiler<'a> {
 }
 
 pub(crate) struct Parser<'a> {
-    current: Token<'a>,
-    previous: Token<'a>,
+    current: Token,
+    previous: Token,
     pub(crate) had_error: bool,
     panic_mode: bool,
 
     scanner: Scanner<'a>,
-    compilers: Vec<Compiler<'a>>,
     vm: &'a mut VM,
 }
 
@@ -111,19 +110,18 @@ impl<'a> Parser<'a> {
             had_error: false,
             panic_mode: false,
             scanner: Scanner::new(source),
-            compilers: Vec::new(),
             vm,
         }
     }
 
     #[inline]
-    pub(crate) fn current_compiler(&self) -> &Compiler<'a> {
-        self.compilers.last().expect("No compiler.")
+    pub(crate) fn current_compiler(&self) -> &Compiler {
+        self.vm.compilers.last().expect("No compiler.")
     }
 
     #[inline]
-    fn current_compiler_mut(&mut self) -> &mut Compiler<'a> {
-        self.compilers.last_mut().expect("No compiler.")
+    fn current_compiler_mut(&mut self) -> &mut Compiler {
+        self.vm.compilers.last_mut().expect("No compiler.")
     }
 
     #[inline]
@@ -155,7 +153,7 @@ impl<'a> Parser<'a> {
             TokenType::Error => {
                 // Nothing
             }
-            _ => eprint!(" at '{}'", token.lexeme),
+            _ => eprint!(" at '{}'", token.lexeme.as_str(self.scanner.source)),
         }
 
         eprintln!(": {}", message);
@@ -166,8 +164,8 @@ impl<'a> Parser<'a> {
         self.error_at(false, message);
     }
 
-    fn error_at_current(&mut self, message: &str) {
-        self.error_at(true, message)
+    fn error_at_current(&mut self, message: Lexeme) {
+        self.error_at(true, message.as_str(self.scanner.source))
     }
 
     fn advance(&mut self) {
@@ -183,7 +181,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn consume(&mut self, token_type: TokenType, message: &str) {
+    fn consume(&mut self, token_type: TokenType, message: Lexeme) {
         if self.current.token_type == token_type {
             self.advance();
             return;
@@ -273,11 +271,14 @@ impl<'a> Parser<'a> {
 
     fn init_compiler(&mut self, function_type: FunctionType) {
         let name = if function_type != FunctionType::Script {
-            Some(self.vm.copy_string(self.previous.lexeme))
+            Some(
+                self.vm
+                    .copy_string(self.previous.lexeme.as_str(self.scanner.source)),
+            )
         } else {
             None
         };
-        self.compilers.push(Compiler::new(function_type, name));
+        self.vm.compilers.push(Compiler::new(function_type, name));
     }
 
     fn end_compiler(&mut self) -> (ObjFunction, Vec<Upvalue>) {
@@ -285,7 +286,7 @@ impl<'a> Parser<'a> {
 
         print_code(&self);
 
-        let compiler = self.compilers.pop().expect("No compiler to pop.");
+        let compiler = self.vm.compilers.pop().expect("No compiler to pop.");
         let upvalue = compiler.upvalues;
         let function = compiler.function;
         return (function, upvalue);
@@ -311,8 +312,8 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn identifier_constant(&mut self, name: &str) -> u8 {
-        let string = self.vm.copy_string(name);
+    fn identifier_constant(&mut self, name: Lexeme) -> u8 {
+        let string = self.vm.copy_string(name.as_str(self.scanner.source));
         self.make_constant(Value::from_obj(string))
     }
 
@@ -321,10 +322,10 @@ impl<'a> Parser<'a> {
     }
 
     fn resolve_local(&mut self, compiler_idx: usize, name: &str) -> Option<usize> {
-        let compiler = &self.compilers[compiler_idx];
+        let compiler = &self.vm.compilers[compiler_idx];
 
         for (i, local) in compiler.locals.iter().enumerate().rev() {
-            if Self::identifiers_equal(name, local.name.lexeme) {
+            if Self::identifiers_equal(name, local.name.lexeme.as_str(self.scanner.source)) {
                 if local.depth == -1 {
                     self.error("Can't read local variable in its own initializer.");
                 }
@@ -336,7 +337,7 @@ impl<'a> Parser<'a> {
     }
 
     fn add_upvalue(&mut self, compiler_idx: usize, index: u8, is_local: bool) -> usize {
-        let compiler = &mut self.compilers[compiler_idx];
+        let compiler = &mut self.vm.compilers[compiler_idx];
 
         for (i, upvalue) in compiler.upvalues.iter().enumerate() {
             if upvalue.index == index && upvalue.is_local == is_local {
@@ -363,7 +364,7 @@ impl<'a> Parser<'a> {
         let enclosing_compiler_idx = compiler_idx - 1;
 
         if let Some(local) = self.resolve_local(enclosing_compiler_idx, name) {
-            self.compilers[enclosing_compiler_idx].locals[local].is_captured = true;
+            self.vm.compilers[enclosing_compiler_idx].locals[local].is_captured = true;
             return Some(self.add_upvalue(compiler_idx, local as u8, true));
         }
 
@@ -374,7 +375,7 @@ impl<'a> Parser<'a> {
         None
     }
 
-    fn add_local(&mut self, name: Token<'a>) {
+    fn add_local(&mut self, name: Token) {
         if self.current_compiler().locals.len() == UINT8_COUNT {
             self.error("Too many local variables in function.");
             return;
@@ -399,7 +400,10 @@ impl<'a> Parser<'a> {
                 break;
             }
 
-            if Self::identifiers_equal(name.lexeme, local.name.lexeme) {
+            if Self::identifiers_equal(
+                name.lexeme.as_str(self.scanner.source),
+                local.name.lexeme.as_str(self.scanner.source),
+            ) {
                 has_existed = true;
             }
         }
@@ -410,7 +414,7 @@ impl<'a> Parser<'a> {
         self.add_local(name);
     }
 
-    fn parse_variable(&mut self, error_message: &str) -> u8 {
+    fn parse_variable(&mut self, error_message: Lexeme) -> u8 {
         self.consume(TokenType::Identifier, error_message);
 
         self.declare_variable();
@@ -453,7 +457,10 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-        self.consume(TokenType::RightParen, "Expect ')' after arguments.");
+        self.consume(
+            TokenType::RightParen,
+            Lexeme::Static("Expect ')' after arguments."),
+        );
         arg_count
     }
 
@@ -502,11 +509,19 @@ impl<'a> Parser<'a> {
 
     fn grouping(&mut self, _can_assign: bool) {
         self.expression();
-        self.consume(TokenType::RightParen, "Expect ')' after expression.");
+        self.consume(
+            TokenType::RightParen,
+            Lexeme::Static("Expect ')' after expression."),
+        );
     }
 
     fn number(&mut self, _can_assign: bool) {
-        let value: f64 = self.previous.lexeme.parse().unwrap();
+        let value: f64 = self
+            .previous
+            .lexeme
+            .as_str(self.scanner.source)
+            .parse()
+            .unwrap();
         self.emit_constant(Value::Number(value));
     }
 
@@ -522,30 +537,34 @@ impl<'a> Parser<'a> {
     }
 
     fn string(&mut self, _can_assign: bool) {
-        let content = &self.previous.lexeme[1..self.previous.lexeme.len() - 1];
+        let content = &self.previous.lexeme.as_str(self.scanner.source)
+            [1..self.previous.lexeme.as_str(self.scanner.source).len() - 1];
         let string = self.vm.copy_string(content);
         self.emit_constant(Value::from_obj(string));
     }
 
-    fn named_variable(&mut self, name: &str, can_assign: bool) {
-        let current_compiler_idx = self.compilers.len() - 1;
+    fn named_variable(&mut self, name: Lexeme, can_assign: bool) {
+        let current_compiler_idx = self.vm.compilers.len() - 1;
 
-        let (get_op, set_op, arg) =
-            if let Some(slot) = self.resolve_local(current_compiler_idx, name) {
-                (OpCode::GetLocal.into(), OpCode::SetLocal.into(), slot as u8)
-            } else if let Some(slot) = self.resolve_upvalue(current_compiler_idx, name) {
-                (
-                    OpCode::GetUpvalue.into(),
-                    OpCode::SetUpvalue.into(),
-                    slot as u8,
-                )
-            } else {
-                (
-                    OpCode::GetGlobal.into(),
-                    OpCode::SetGlobal.into(),
-                    self.identifier_constant(name),
-                )
-            };
+        let (get_op, set_op, arg) = if let Some(slot) =
+            self.resolve_local(current_compiler_idx, name.as_str(self.scanner.source))
+        {
+            (OpCode::GetLocal.into(), OpCode::SetLocal.into(), slot as u8)
+        } else if let Some(slot) =
+            self.resolve_upvalue(current_compiler_idx, name.as_str(self.scanner.source))
+        {
+            (
+                OpCode::GetUpvalue.into(),
+                OpCode::SetUpvalue.into(),
+                slot as u8,
+            )
+        } else {
+            (
+                OpCode::GetGlobal.into(),
+                OpCode::SetGlobal.into(),
+                self.identifier_constant(name),
+            )
+        };
 
         if can_assign && self.match_token(TokenType::Equal) {
             self.expression();
@@ -809,21 +828,27 @@ impl<'a> Parser<'a> {
             self.declaration();
         }
 
-        self.consume(TokenType::RightBrace, "Expect '}' after block.");
+        self.consume(
+            TokenType::RightBrace,
+            Lexeme::Static("Expect '}' after block."),
+        );
     }
 
     fn function(&mut self, function_type: FunctionType) {
         self.init_compiler(function_type);
         self.begin_scope();
 
-        self.consume(TokenType::LeftParen, "Expect '(' after function name.");
+        self.consume(
+            TokenType::LeftParen,
+            Lexeme::Static("Expect '(' after function name."),
+        );
         if !self.check(TokenType::RightParen) {
             loop {
                 self.current_compiler_mut().function.arity += 1;
                 if self.current_compiler().function.arity > 255 {
-                    self.error_at_current("Can't have more than 255 parameters.");
+                    self.error_at_current(Lexeme::Static("Can't have more than 255 parameters."));
                 }
-                let constant = self.parse_variable("Expect parameter name.");
+                let constant = self.parse_variable(Lexeme::Static("Expect parameter name."));
                 self.define_variable(constant);
 
                 if !self.match_token(TokenType::Comma) {
@@ -831,8 +856,14 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-        self.consume(TokenType::RightParen, "Expect ')' after parameters.");
-        self.consume(TokenType::LeftBrace, "Expect '{' before function body.");
+        self.consume(
+            TokenType::RightParen,
+            Lexeme::Static("Expect ')' after parameters."),
+        );
+        self.consume(
+            TokenType::LeftBrace,
+            Lexeme::Static("Expect '{' before function body."),
+        );
         self.block();
 
         let (function, upvalues) = self.end_compiler();
@@ -846,34 +877,43 @@ impl<'a> Parser<'a> {
     }
 
     fn fun_declaration(&mut self) {
-        let global = self.parse_variable("Expect function name.");
+        let global = self.parse_variable(Lexeme::Static("Expect function name."));
         self.mark_initialized();
         self.function(FunctionType::Function);
         self.define_variable(global);
     }
 
     fn var_declaration(&mut self) {
-        let global = self.parse_variable("Expect variable name.");
+        let global = self.parse_variable(Lexeme::Static("Expect variable name."));
 
         if self.match_token(TokenType::Equal) {
             self.expression();
         } else {
             self.emit_byte(OpCode::Nil.into());
         }
-        self.consume(TokenType::Semicolon, "Expect ';' after expression.");
+        self.consume(
+            TokenType::Semicolon,
+            Lexeme::Static("Expect ';' after expression."),
+        );
 
         self.define_variable(global);
     }
 
     fn expression_statement(&mut self) {
         self.expression();
-        self.consume(TokenType::Semicolon, "Expect ';' after expression.");
+        self.consume(
+            TokenType::Semicolon,
+            Lexeme::Static("Expect ';' after expression."),
+        );
         self.emit_byte(OpCode::Pop.into());
     }
 
     fn for_statement(&mut self) {
         self.begin_scope();
-        self.consume(TokenType::LeftParen, "Expect '(' after 'for'.");
+        self.consume(
+            TokenType::LeftParen,
+            Lexeme::Static("Expect '(' after 'for'."),
+        );
         if self.match_token(TokenType::Semicolon) {
             // No initializer.
         } else if self.match_token(TokenType::Var) {
@@ -886,7 +926,10 @@ impl<'a> Parser<'a> {
         let mut exit_jump = None;
         if !self.match_token(TokenType::Semicolon) {
             self.expression();
-            self.consume(TokenType::Semicolon, "Expect ';' after loop condition.");
+            self.consume(
+                TokenType::Semicolon,
+                Lexeme::Static("Expect ';' after loop condition."),
+            );
 
             exit_jump = Some(self.emit_jump(OpCode::JumpIfFalse.into()));
             self.emit_byte(OpCode::Pop.into());
@@ -897,7 +940,10 @@ impl<'a> Parser<'a> {
             let increment_start = self.current_chunk().code.len();
             self.expression();
             self.emit_byte(OpCode::Pop.into());
-            self.consume(TokenType::RightParen, "Expect ')' after for clauses.");
+            self.consume(
+                TokenType::RightParen,
+                Lexeme::Static("Expect ')' after for clauses."),
+            );
 
             self.emit_loop(loop_start);
             loop_start = increment_start;
@@ -916,9 +962,15 @@ impl<'a> Parser<'a> {
     }
 
     fn if_statement(&mut self) {
-        self.consume(TokenType::LeftParen, "Expect '(' after 'if'.");
+        self.consume(
+            TokenType::LeftParen,
+            Lexeme::Static("Expect '(' after 'if'."),
+        );
         self.expression();
-        self.consume(TokenType::RightParen, "Expect ')' after condition.");
+        self.consume(
+            TokenType::RightParen,
+            Lexeme::Static("Expect ')' after condition."),
+        );
 
         let then_jump = self.emit_jump(OpCode::JumpIfFalse.into());
         self.emit_byte(OpCode::Pop.into());
@@ -937,7 +989,10 @@ impl<'a> Parser<'a> {
 
     fn print_statement(&mut self) {
         self.expression();
-        self.consume(TokenType::Semicolon, "Expect ';' after value.");
+        self.consume(
+            TokenType::Semicolon,
+            Lexeme::Static("Expect ';' after value."),
+        );
         self.emit_byte(OpCode::Print.into());
     }
 
@@ -950,16 +1005,25 @@ impl<'a> Parser<'a> {
             self.emit_return();
         } else {
             self.expression();
-            self.consume(TokenType::Semicolon, "Expect ';' after return value.");
+            self.consume(
+                TokenType::Semicolon,
+                Lexeme::Static("Expect ';' after return value."),
+            );
             self.emit_byte(OpCode::Return.into());
         }
     }
 
     fn while_statement(&mut self) {
         let loop_start = self.current_chunk().code.len();
-        self.consume(TokenType::LeftParen, "Expect '(' after 'while'.");
+        self.consume(
+            TokenType::LeftParen,
+            Lexeme::Static("Expect '(' after 'while'."),
+        );
         self.expression();
-        self.consume(TokenType::RightParen, "Expect ')' after condition.");
+        self.consume(
+            TokenType::RightParen,
+            Lexeme::Static("Expect ')' after condition."),
+        );
 
         let exit_jump = self.emit_jump(OpCode::JumpIfFalse.into());
         self.emit_byte(OpCode::Pop.into());
