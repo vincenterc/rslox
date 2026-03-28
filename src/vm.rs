@@ -2,7 +2,7 @@ use std::{sync::OnceLock, time::Instant};
 
 use crate::{
     chunk::OpCode,
-    compiler::{Parser, UINT8_COUNT},
+    compiler::{Compiler, Parser, UINT8_COUNT},
     debug::trace_execution,
     object::{
         NativeFn, Obj, ObjClosure, ObjIdx, ObjNative, ObjSlot, ObjString, ObjUpvalue, UpvalueState,
@@ -29,6 +29,8 @@ pub(crate) struct VM {
     open_upvalues: Vec<ObjIdx>,
 
     pub(crate) objects: Vec<Option<ObjSlot>>,
+
+    pub(crate) compilers: Vec<Compiler>,
 }
 
 pub(crate) enum InterpretResult {
@@ -46,6 +48,7 @@ impl VM {
             strings: Table::new(),
             open_upvalues: Vec::new(),
             objects: vec![None],
+            compilers: Vec::new(),
         };
 
         vm.define_native("clock", clock_native);
