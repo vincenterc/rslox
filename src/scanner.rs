@@ -48,24 +48,39 @@ pub(crate) enum TokenType {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Token<'a> {
+pub(crate) enum Lexeme {
+    Slice { start: usize, end: usize },
+    Static(&'static str),
+}
+
+impl Lexeme {
+    pub(crate) fn as_str<'a>(&'a self, source: &'a str) -> &'a str {
+        match self {
+            Lexeme::Slice { start, end } => &source[*start..*end],
+            Lexeme::Static(s) => *s,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Token {
     pub(crate) token_type: TokenType,
-    pub(crate) lexeme: &'a str,
+    pub(crate) lexeme: Lexeme,
     pub(crate) line: usize,
 }
 
-impl<'a> Default for Token<'a> {
+impl Default for Token {
     fn default() -> Self {
         Self {
             token_type: TokenType::Error,
-            lexeme: "",
+            lexeme: Lexeme::Static(""),
             line: 0,
         }
     }
 }
 
 pub(crate) struct Scanner<'a> {
-    source: &'a str,
+    pub(crate) source: &'a str,
     start: usize,
     current: usize,
     line: usize,
@@ -126,18 +141,21 @@ impl<'a> Scanner<'a> {
         return true;
     }
 
-    fn make_token(&self, token_type: TokenType) -> Token<'a> {
+    fn make_token(&self, token_type: TokenType) -> Token {
         Token {
             token_type,
-            lexeme: &self.source[self.start..self.current],
+            lexeme: Lexeme::Slice {
+                start: self.start,
+                end: self.current,
+            },
             line: self.line,
         }
     }
 
-    fn error_token(&self, message: &'static str) -> Token<'a> {
+    fn error_token(&self, message: &'static str) -> Token {
         Token {
             token_type: TokenType::Error,
-            lexeme: message,
+            lexeme: Lexeme::Static(message),
             line: self.line,
         }
     }
@@ -225,14 +243,14 @@ impl<'a> Scanner<'a> {
         }
     }
 
-    fn identifier(&mut self) -> Token<'a> {
+    fn identifier(&mut self) -> Token {
         while Self::is_alpha(self.peek()) || Self::is_digit(self.peek()) {
             self.advance();
         }
         self.make_token(self.identifier_type())
     }
 
-    fn number(&mut self) -> Token<'a> {
+    fn number(&mut self) -> Token {
         while Self::is_digit(self.peek()) {
             self.advance();
         }
@@ -250,7 +268,7 @@ impl<'a> Scanner<'a> {
         self.make_token(TokenType::Number)
     }
 
-    fn string(&mut self) -> Token<'a> {
+    fn string(&mut self) -> Token {
         while self.peek() != '"' && !self.is_at_end() {
             if self.peek() == '\n' {
                 self.line += 1;
@@ -267,7 +285,7 @@ impl<'a> Scanner<'a> {
         self.make_token(TokenType::String)
     }
 
-    pub(crate) fn scan_token(&mut self) -> Token<'a> {
+    pub(crate) fn scan_token(&mut self) -> Token {
         self.skip_whitespace();
         self.start = self.current;
 
