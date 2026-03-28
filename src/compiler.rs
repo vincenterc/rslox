@@ -99,7 +99,6 @@ pub(crate) struct Parser<'a> {
     panic_mode: bool,
 
     scanner: Scanner<'a>,
-    compilers: Vec<Compiler>,
     vm: &'a mut VM,
 }
 
@@ -111,19 +110,18 @@ impl<'a> Parser<'a> {
             had_error: false,
             panic_mode: false,
             scanner: Scanner::new(source),
-            compilers: Vec::new(),
             vm,
         }
     }
 
     #[inline]
     pub(crate) fn current_compiler(&self) -> &Compiler {
-        self.compilers.last().expect("No compiler.")
+        self.vm.compilers.last().expect("No compiler.")
     }
 
     #[inline]
     fn current_compiler_mut(&mut self) -> &mut Compiler {
-        self.compilers.last_mut().expect("No compiler.")
+        self.vm.compilers.last_mut().expect("No compiler.")
     }
 
     #[inline]
@@ -280,7 +278,7 @@ impl<'a> Parser<'a> {
         } else {
             None
         };
-        self.compilers.push(Compiler::new(function_type, name));
+        self.vm.compilers.push(Compiler::new(function_type, name));
     }
 
     fn end_compiler(&mut self) -> (ObjFunction, Vec<Upvalue>) {
@@ -288,7 +286,7 @@ impl<'a> Parser<'a> {
 
         print_code(&self);
 
-        let compiler = self.compilers.pop().expect("No compiler to pop.");
+        let compiler = self.vm.compilers.pop().expect("No compiler to pop.");
         let upvalue = compiler.upvalues;
         let function = compiler.function;
         return (function, upvalue);
@@ -324,7 +322,7 @@ impl<'a> Parser<'a> {
     }
 
     fn resolve_local(&mut self, compiler_idx: usize, name: &str) -> Option<usize> {
-        let compiler = &self.compilers[compiler_idx];
+        let compiler = &self.vm.compilers[compiler_idx];
 
         for (i, local) in compiler.locals.iter().enumerate().rev() {
             if Self::identifiers_equal(name, local.name.lexeme.as_str(self.scanner.source)) {
@@ -339,7 +337,7 @@ impl<'a> Parser<'a> {
     }
 
     fn add_upvalue(&mut self, compiler_idx: usize, index: u8, is_local: bool) -> usize {
-        let compiler = &mut self.compilers[compiler_idx];
+        let compiler = &mut self.vm.compilers[compiler_idx];
 
         for (i, upvalue) in compiler.upvalues.iter().enumerate() {
             if upvalue.index == index && upvalue.is_local == is_local {
@@ -366,7 +364,7 @@ impl<'a> Parser<'a> {
         let enclosing_compiler_idx = compiler_idx - 1;
 
         if let Some(local) = self.resolve_local(enclosing_compiler_idx, name) {
-            self.compilers[enclosing_compiler_idx].locals[local].is_captured = true;
+            self.vm.compilers[enclosing_compiler_idx].locals[local].is_captured = true;
             return Some(self.add_upvalue(compiler_idx, local as u8, true));
         }
 
@@ -546,7 +544,7 @@ impl<'a> Parser<'a> {
     }
 
     fn named_variable(&mut self, name: Lexeme, can_assign: bool) {
-        let current_compiler_idx = self.compilers.len() - 1;
+        let current_compiler_idx = self.vm.compilers.len() - 1;
 
         let (get_op, set_op, arg) = if let Some(slot) =
             self.resolve_local(current_compiler_idx, name.as_str(self.scanner.source))

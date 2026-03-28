@@ -2,7 +2,7 @@ use std::{cell::RefCell, rc::Rc, sync::OnceLock, time::Instant};
 
 use crate::{
     chunk::OpCode,
-    compiler::{Parser, UINT8_COUNT},
+    compiler::{Compiler, Parser, UINT8_COUNT},
     debug::trace_execution,
     object::{NativeFn, Obj, ObjClosure, ObjNative, ObjString, ObjUpvalue, UpvalueState},
     table::{Entry, Table},
@@ -25,6 +25,8 @@ pub(crate) struct VM {
     globals: Table,
     pub(crate) strings: Table,
     open_upvalues: Vec<Rc<RefCell<ObjUpvalue>>>,
+
+    pub(crate) compilers: Vec<Compiler>,
 }
 
 pub(crate) enum InterpretResult {
@@ -41,6 +43,7 @@ impl VM {
             globals: Table::new(),
             strings: Table::new(),
             open_upvalues: Vec::new(),
+            compilers: Vec::new(),
         };
 
         vm.define_native("clock", clock_native);
@@ -358,9 +361,7 @@ impl VM {
                     let function = self.read_constant().as_function();
                     let mut closure = ObjClosure::new(function);
                     for _ in 0..closure.function.upvalue_count {
-                        let (is_local, index) = {
-                            (self.read_byte(), self.read_byte() as usize)
-                        };
+                        let (is_local, index) = { (self.read_byte(), self.read_byte() as usize) };
                         if is_local == 1 {
                             closure
                                 .upvalues
