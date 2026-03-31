@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use crate::object::{ObjIdx, ObjSlot};
 
 #[derive(Clone, Copy)]
@@ -49,11 +51,11 @@ impl Value {
         *n
     }
 
-    pub(crate) fn display_with(&self, objects: &[Option<ObjSlot>]) -> String {
+    pub(crate) fn display_with<'a>(&self, objects: &'a [Option<ObjSlot>]) -> Cow<'a, str> {
         match self {
-            Value::Bool(b) => b.to_string(),
-            Value::Nil => "nil".to_string(),
-            Value::Number(n) => n.to_string(),
+            Value::Bool(b) => Cow::Borrowed(if *b { "true" } else { "false" }),
+            Value::Nil => Cow::Borrowed("nil"),
+            Value::Number(n) => Cow::Owned(n.to_string()),
             Value::Obj(obj_idx) => obj_idx.display_with(objects),
         }
     }
@@ -71,6 +73,7 @@ impl PartialEq for Value {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct ValueArray {
     pub(crate) values: Vec<Value>,
 }

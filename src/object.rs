@@ -1,4 +1,4 @@
-use std::num::NonZeroUsize;
+use std::{borrow::Cow, num::NonZeroUsize};
 
 use crate::{chunk::Chunk, value::Value};
 // use std::hash::{DefaultHasher, Hash, Hasher};
@@ -61,7 +61,7 @@ impl ObjIdx {
         self.as_obj_slot_mut(objects).obj.as_upvalue_mut()
     }
 
-    pub(crate) fn display_with(self, objects: &[Option<ObjSlot>]) -> String {
+    pub(crate) fn display_with(self, objects: &[Option<ObjSlot>]) -> Cow<'_, str> {
         self.as_obj_slot(objects).obj.display_with(objects)
     }
 }
@@ -79,12 +79,16 @@ impl From<ObjIdx> for usize {
 }
 
 pub(crate) struct ObjSlot {
+    pub(crate) is_marked: bool,
     pub(crate) obj: Obj,
 }
 
 impl ObjSlot {
     pub(crate) fn new(obj: Obj) -> Self {
-        Self { obj }
+        Self {
+            is_marked: false,
+            obj,
+        }
     }
 }
 
@@ -150,22 +154,33 @@ impl Obj {
         u
     }
 
-    fn display_with(&self, objects: &[Option<ObjSlot>]) -> String {
+    fn display_with(&self, objects: &[Option<ObjSlot>]) -> Cow<'_, str> {
         match self {
             Obj::Closure(c) => print_function(c.function.as_function(objects), objects),
             Obj::Function(fun) => print_function(fun, objects),
-            Obj::Native(_) => "<native fn>".to_string(),
-            Obj::String(s) => s.chars.clone(),
-            Obj::Upvalue(_) => "upvalue".to_string(),
+            Obj::Native(_) => Cow::Borrowed("<native fn>"),
+            Obj::String(s) => Cow::Owned(s.chars.clone()),
+            Obj::Upvalue(_) => Cow::Borrowed("upvalue"),
+        }
+    }
+
+    #[cfg(feature = "debug_log_gc")]
+    pub(crate) fn type_name(&self) -> u8 {
+        match self {
+            Obj::Closure(_) => 0,
+            Obj::Function(_) => 1,
+            Obj::Native(_) => 2,
+            Obj::String(_) => 3,
+            Obj::Upvalue(_) => 4,
         }
     }
 }
 
-fn print_function(function: &ObjFunction, objects: &[Option<ObjSlot>]) -> String {
+fn print_function(function: &ObjFunction, objects: &[Option<ObjSlot>]) -> Cow<'static, str> {
     if let Some(s) = function.name {
-        format!("<fn {}>", s.as_cstring(objects))
+        Cow::Owned(format!("<fn {}>", s.as_cstring(objects)))
     } else {
-        "<script>".to_string()
+        Cow::Borrowed("<script>")
     }
 }
 

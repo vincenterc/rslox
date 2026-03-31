@@ -1,7 +1,7 @@
 use crate::{
     chunk::{Chunk, OpCode},
     debug::print_code,
-    object::{Obj, ObjFunction, ObjIdx, ObjSlot},
+    object::{Obj, ObjFunction, ObjIdx},
     scanner::{Lexeme, Scanner, Token, TokenType},
     value::Value,
     vm::VM,
@@ -284,9 +284,15 @@ impl<'a> Parser<'a> {
         } else {
             None
         };
+        if let Some(obj_idx) = function_name {
+            self.vm.push(Value::Obj(obj_idx));
+        }
         let function_idx = self
             .vm
-            .allocate_obj(ObjSlot::new(Obj::Function(ObjFunction::new(function_name))));
+            .allocate_obj(Obj::Function(ObjFunction::new(function_name)));
+        if function_name.is_some() {
+            self.vm.pop();
+        }
         self.vm
             .compilers
             .push(Compiler::new(function_type, function_idx));

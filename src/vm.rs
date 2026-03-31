@@ -8,11 +8,14 @@ use crate::{
         NativeFn, Obj, ObjClosure, ObjIdx, ObjNative, ObjSlot, ObjString, ObjUpvalue, UpvalueState,
     },
     table::{Entry, Table},
-    value::Value,
+    value::{Value, ValueArray},
 };
 
 const FRAMES_MAX: usize = 64;
 const STACK_MAX: usize = FRAMES_MAX * UINT8_COUNT;
+
+const INITIAL_GC: usize = 1024 * 1024;
+const GC_GROW_FACTOR: usize = 2;
 
 pub(crate) struct CallFrame {
     pub(crate) closure: ObjIdx,
@@ -28,7 +31,11 @@ pub(crate) struct VM {
     pub(crate) strings: Table,
     open_upvalues: Vec<ObjIdx>,
 
+    bytes_allocated: usize,
+    next_gc: usize,
     pub(crate) objects: Vec<Option<ObjSlot>>,
+    free_slots: Vec<usize>,
+    gray_stack: Vec<ObjIdx>,
 
     pub(crate) compilers: Vec<Compiler>,
 }
@@ -47,7 +54,11 @@ impl VM {
             globals: Table::new(),
             strings: Table::new(),
             open_upvalues: Vec::new(),
+            bytes_allocated: 0,
+            next_gc: INITIAL_GC,
             objects: vec![None],
+            free_slots: Vec::new(),
+            gray_stack: Vec::new(),
             compilers: Vec::new(),
         };
 
@@ -84,9 +95,9 @@ impl VM {
 
     fn define_native(&mut self, name: &str, function: NativeFn) {
         let string_idx = self.copy_string(name);
-        let native = ObjNative::new(function);
-        let native_idx = self.allocate_obj(ObjSlot::new(Obj::Native(native)));
         self.push(Value::Obj(string_idx));
+        let native = ObjNative::new(function);
+        let native_idx = self.allocate_obj(Obj::Native(native));
         self.push(Value::Obj(native_idx));
         let string_idx = self.stack[0].as_obj_idx();
         let string_hash = string_idx.as_string(&self.objects).hash;
@@ -95,11 +106,11 @@ impl VM {
         self.pop();
     }
 
-    fn push(&mut self, value: Value) {
+    pub(crate) fn push(&mut self, value: Value) {
         self.stack.push(value);
     }
 
-    fn pop(&mut self) -> Value {
+    pub(crate) fn pop(&mut self) -> Value {
         self.stack.pop().expect("Stack underflow!")
     }
 
@@ -183,8 +194,7 @@ impl VM {
             }
         }
 
-        let created_upvalue_idx =
-            self.allocate_obj(ObjSlot::new(Obj::Upvalue(ObjUpvalue::new(local))));
+        let created_upvalue_idx = self.allocate_obj(Obj::Upvalue(ObjUpvalue::new(local)));
         self.open_upvalues.insert(index, created_upvalue_idx);
         return created_upvalue_idx;
     }
@@ -217,8 +227,8 @@ impl VM {
     }
 
     fn concatenate(&mut self) {
-        let b = self.pop();
-        let a = self.pop();
+        let b = self.peek(0);
+        let a = self.peek(1);
 
         let chars = format!(
             "{}{}",
@@ -226,6 +236,8 @@ impl VM {
             b.as_obj_idx().as_cstring(&self.objects)
         );
         let result = self.take_string(chars);
+        self.pop();
+        self.pop();
         self.push(Value::Obj(result));
     }
 
@@ -399,7 +411,7 @@ impl VM {
                             );
                         }
                     }
-                    let closure_idx = self.allocate_obj(ObjSlot::new(Obj::Closure(closure)));
+                    let closure_idx = self.allocate_obj(Obj::Closure(closure));
                     self.push(Value::Obj(closure_idx));
                 }
                 Ok(OpCode::CloseUpvalue) => {
@@ -433,7 +445,7 @@ impl VM {
 
         self.push(Value::Obj(function_idx));
         let closure = ObjClosure::new(function_idx);
-        let closure_idx = self.allocate_obj(ObjSlot::new(Obj::Closure(closure)));
+        let closure_idx = self.allocate_obj(Obj::Closure(closure));
         self.pop();
         self.push(Value::Obj(closure_idx));
         self.call(closure_idx, 0);
@@ -554,16 +566,213 @@ impl VM {
         }
     }
 
-    pub(crate) fn allocate_obj(&mut self, obj: ObjSlot) -> ObjIdx {
-        let idx = self.objects.len();
-        self.objects.push(Some(obj));
+    pub(crate) fn allocate_obj(&mut self, obj: Obj) -> ObjIdx {
+        #[cfg(feature = "debug_log_gc")]
+        let obj_type = obj.type_name();
+
+        let obj_slot = ObjSlot::new(obj);
+        let size = Self::size_of(&obj_slot);
+        self.bytes_allocated += size;
+
+        #[cfg(feature = "debug_stress_gc")]
+        self.collect_garbage();
+
+        if self.bytes_allocated > self.next_gc {
+            self.collect_garbage();
+        }
+
+        let idx = if let Some(i) = self.free_slots.pop() {
+            self.objects[i] = Some(obj_slot);
+            i
+        } else {
+            let i = self.objects.len();
+            self.objects.push(Some(obj_slot));
+            i
+        };
+
+        #[cfg(feature = "debug_log_gc")]
+        println!("Index {} allocate {} for {}", idx, size, obj_type);
+
         idx.into()
     }
 
     fn allocate_string(&mut self, chars: String, hash: u32) -> ObjIdx {
-        let string_idx = self.allocate_obj(ObjSlot::new(Obj::String(ObjString::new(chars, hash))));
+        let string_idx = self.allocate_obj(Obj::String(ObjString::new(chars, hash)));
         self.strings.set(string_idx, Value::Nil, hash);
         string_idx
+    }
+
+    fn mark_object(&mut self, obj_idx: ObjIdx) {
+        let Some(Some(obj_slot)) = self.objects.get_mut(usize::from(obj_idx)) else {
+            return;
+        };
+        if obj_slot.is_marked {
+            return;
+        }
+
+        obj_slot.is_marked = true;
+
+        #[cfg(feature = "debug_log_gc")]
+        println!(
+            "Index {} mark {}",
+            usize::from(obj_idx),
+            obj_idx.display_with(&self.objects)
+        );
+
+        self.gray_stack.push(obj_idx);
+    }
+
+    fn mark_value(&mut self, value: Value) {
+        if let Value::Obj(obj_idx) = value {
+            self.mark_object(obj_idx)
+        }
+    }
+
+    fn mark_array(&mut self, array: &ValueArray) {
+        for value in &array.values {
+            self.mark_value(*value);
+        }
+    }
+
+    fn blacken_object(&mut self, obj_idx: ObjIdx) {
+        #[cfg(feature = "debug_log_gc")]
+        println!(
+            "Index {} blacken {}",
+            usize::from(obj_idx),
+            obj_idx.display_with(&self.objects),
+        );
+
+        match &obj_idx.as_obj_slot(&self.objects).obj {
+            Obj::Closure(c) => {
+                let function_idx = c.function;
+                let u_indices = c.upvalues.clone(); // TODO: Clone to avoid borrow conflicts
+                self.mark_object(function_idx);
+                for u_idx in u_indices {
+                    self.mark_object(u_idx);
+                }
+            }
+            Obj::Function(f) => {
+                let constants = f.chunk.constants.clone(); // TODO: Clone to avoid borrow conflicts
+                if let Some(name_idx) = f.name {
+                    self.mark_object(name_idx);
+                }
+                self.mark_array(&constants);
+            }
+            Obj::Upvalue(u) => {
+                if let UpvalueState::Closed(value) = u.state {
+                    self.mark_value(value);
+                }
+            }
+            Obj::Native(_) | Obj::String(_) => {}
+        }
+    }
+
+    fn mark_table(&mut self, kv_pairs_to_mark: Vec<(ObjIdx, Value)>) {
+        for (k, v) in kv_pairs_to_mark {
+            self.mark_object(k);
+            self.mark_value(v);
+        }
+    }
+
+    fn mark_compiler_roots(&mut self) {
+        for i in (0..self.compilers.len()).rev() {
+            self.mark_object(self.compilers[i].function);
+        }
+    }
+
+    fn mark_roots(&mut self) {
+        for i in 0..self.stack.len() {
+            self.mark_value(self.stack[i]);
+        }
+
+        for i in 0..self.frames.len() {
+            self.mark_object(self.frames[i].closure);
+        }
+
+        for i in 0..self.open_upvalues.len() {
+            self.mark_object(self.open_upvalues[i]);
+        }
+
+        self.mark_table(
+            self.globals
+                .entries
+                .iter()
+                .filter_map(|entry| {
+                    if let Entry::Occupied { key, value } = entry {
+                        Some((*key, *value))
+                    } else {
+                        None
+                    }
+                })
+                .collect(),
+        );
+        self.mark_compiler_roots();
+    }
+
+    fn trace_references(&mut self) {
+        while let Some(obj_idx) = self.gray_stack.pop() {
+            self.blacken_object(obj_idx);
+        }
+    }
+
+    fn table_remove_white(&mut self) {
+        for i in 0..self.strings.entries.len() {
+            if let Entry::Occupied { key, .. } = &self.strings.entries[i] {
+                let obj_slot = key.as_obj_slot(&self.objects);
+                let string = key.as_string(&self.objects);
+                if !obj_slot.is_marked {
+                    self.strings.delete(*key, string.hash);
+                }
+            }
+        }
+    }
+
+    fn sweep(&mut self) {
+        for i in 0..self.objects.len() {
+            if let Some(obj_slot) = &mut self.objects[i] {
+                if obj_slot.is_marked {
+                    obj_slot.is_marked = false;
+                } else {
+                    #[cfg(feature = "debug_log_gc")]
+                    println!("Index {} free type {}", i, obj_slot.obj.type_name());
+
+                    self.bytes_allocated -= Self::size_of(obj_slot);
+                    self.objects[i] = None;
+                    self.free_slots.push(i);
+                }
+            }
+        }
+    }
+
+    fn collect_garbage(&mut self) {
+        #[cfg(feature = "debug_log_gc")]
+        println!("-- gc begin");
+
+        #[cfg(feature = "debug_log_gc")]
+        let before = self.bytes_allocated;
+
+        self.mark_roots();
+        self.trace_references();
+        self.table_remove_white();
+        self.sweep();
+
+        self.next_gc = self.bytes_allocated * GC_GROW_FACTOR;
+
+        #[cfg(feature = "debug_log_gc")]
+        {
+            println!("-- gc end");
+            println!(
+                "   collected {} bytes (from {} to {}) next at {}",
+                before - self.bytes_allocated,
+                before,
+                self.bytes_allocated,
+                self.next_gc
+            );
+        }
+    }
+
+    fn size_of(obj_slot: &ObjSlot) -> usize {
+        std::mem::size_of_val(obj_slot) //TODO
     }
 }
 
