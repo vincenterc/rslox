@@ -5,8 +5,8 @@ use crate::{
     compiler::{Compiler, Parser, UINT8_COUNT},
     debug::trace_execution,
     object::{
-        NativeFn, Obj, ObjClass, ObjClosure, ObjIdx, ObjNative, ObjSlot, ObjString, ObjUpvalue,
-        UpvalueState,
+        NativeFn, Obj, ObjClass, ObjClosure, ObjIdx, ObjInstance, ObjNative, ObjSlot, ObjString,
+        ObjUpvalue, UpvalueState,
     },
     table::{Entry, Table},
     value::{Value, ValueArray},
@@ -157,6 +157,12 @@ impl VM {
     fn call_value(&mut self, callee: Value, arg_count: usize) -> bool {
         match callee {
             Value::Obj(obj_idx) => match &obj_idx.as_obj_slot(&self.objects).obj {
+                Obj::Class(_) => {
+                    let stack_len = self.stack.len();
+                    self.stack[stack_len - arg_count - 1] =
+                        Value::Obj(self.allocate_obj(Obj::Instance(ObjInstance::new(obj_idx))));
+                    true
+                }
                 Obj::Closure(_) => {
                     return self.call(obj_idx, arg_count);
                 }
@@ -664,6 +670,23 @@ impl VM {
                     self.mark_object(name_idx);
                 }
                 self.mark_array(&constants);
+            }
+            Obj::Instance(i) => {
+                let class_idx = i.class;
+                let kv_pairs_to_mark = i
+                    .fields
+                    .entries
+                    .iter()
+                    .filter_map(|entry| {
+                        if let Entry::Occupied { key, value } = entry {
+                            Some((*key, *value))
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
+                self.mark_object(class_idx);
+                self.mark_table(kv_pairs_to_mark);
             }
             Obj::Upvalue(u) => {
                 if let UpvalueState::Closed(value) = u.state {

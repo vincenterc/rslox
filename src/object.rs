@@ -1,6 +1,6 @@
 use std::{borrow::Cow, num::NonZeroUsize};
 
-use crate::{chunk::Chunk, value::Value};
+use crate::{chunk::Chunk, table::Table, value::Value};
 // use std::hash::{DefaultHasher, Hash, Hasher};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -96,6 +96,7 @@ pub(crate) enum Obj {
     Class(ObjClass),
     Closure(ObjClosure),
     Function(ObjFunction),
+    Instance(ObjInstance),
     Native(ObjNative),
     String(ObjString),
     Upvalue(ObjUpvalue),
@@ -160,6 +161,7 @@ impl Obj {
             Obj::Class(c) => Cow::Borrowed(c.name.as_cstring(objects)),
             Obj::Closure(c) => print_function(c.function.as_function(objects), objects),
             Obj::Function(fun) => print_function(fun, objects),
+            Obj::Instance(i) => Cow::Owned(format!("{} instance", i.class.display_with(objects))),
             Obj::Native(_) => Cow::Borrowed("<native fn>"),
             Obj::String(s) => Cow::Owned(s.chars.clone()),
             Obj::Upvalue(_) => Cow::Borrowed("upvalue"),
@@ -172,9 +174,10 @@ impl Obj {
             Obj::Class(_) => 0,
             Obj::Closure(_) => 1,
             Obj::Function(_) => 2,
-            Obj::Native(_) => 3,
-            Obj::String(_) => 4,
-            Obj::Upvalue(_) => 5,
+            Obj::Instance(_) => 3,
+            Obj::Native(_) => 4,
+            Obj::String(_) => 5,
+            Obj::Upvalue(_) => 6,
         }
     }
 }
@@ -281,5 +284,19 @@ pub(crate) struct ObjClass {
 impl ObjClass {
     pub(crate) fn new(name: ObjIdx) -> Self {
         Self { name }
+    }
+}
+
+pub(crate) struct ObjInstance {
+    pub(crate) class: ObjIdx,
+    pub(crate) fields: Table,
+}
+
+impl ObjInstance {
+    pub(crate) fn new(class: ObjIdx) -> Self {
+        Self {
+            class,
+            fields: Table::new(),
+        }
     }
 }
