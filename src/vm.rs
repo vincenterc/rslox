@@ -318,6 +318,41 @@ impl VM {
                         UpvalueState::Closed(closed) => *closed = value,
                     }
                 }
+                Ok(OpCode::GetProperty) => {
+                    if !self.peek(0).is_instance(&self.objects) {
+                        self.runtime_error("Only instances have properties.");
+                        return InterpretResult::RuntimeError;
+                    }
+
+                    let name_idx = self.read_string();
+                    let name_hash = name_idx.as_string(&self.objects).hash;
+                    let instance = self.peek(0).as_instance(&self.objects);
+                    if let Some(value) = instance.fields.get(name_idx, name_hash) {
+                        self.pop();
+                        self.push(value);
+                    } else {
+                        self.runtime_error(&format!(
+                            "Undefined property '{}'.",
+                            name_idx.as_cstring(&self.objects)
+                        ));
+                        return InterpretResult::RuntimeError;
+                    }
+                }
+                Ok(OpCode::SetProperty) => {
+                    if !self.peek(1).is_instance(&self.objects) {
+                        self.runtime_error("Only instances have fields.");
+                        return InterpretResult::RuntimeError;
+                    }
+
+                    let key_idx = self.read_string();
+                    let key_hash = key_idx.as_string(&self.objects).hash;
+                    let value = self.peek(0);
+                    let instance = self.peek(1).as_instance_mut(&mut self.objects);
+                    instance.fields.set(key_idx, value, key_hash);
+                    let value = self.pop();
+                    self.pop();
+                    self.push(value);
+                }
                 Ok(OpCode::Equal) => {
                     let b = self.pop();
                     let a = self.pop();

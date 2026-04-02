@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use crate::object::{ObjIdx, ObjSlot};
+use crate::object::{ObjIdx, ObjInstance, ObjSlot};
 
 #[derive(Clone, Copy)]
 pub(crate) enum Value {
@@ -21,6 +21,13 @@ impl Value {
 
     pub(crate) fn is_number(&self) -> bool {
         matches!(self, Value::Number(_))
+    }
+
+    pub(crate) fn is_instance(&self, objects: &[Option<ObjSlot>]) -> bool {
+        match self {
+            Value::Obj(obj_idx) => obj_idx.is_instance(objects),
+            _ => false,
+        }
     }
 
     pub(crate) fn is_string(&self, objects: &[Option<ObjSlot>]) -> bool {
@@ -49,6 +56,23 @@ impl Value {
             panic!("Value is not a number.");
         };
         *n
+    }
+
+    pub(crate) fn as_instance<'a>(&self, objects: &'a [Option<ObjSlot>]) -> &'a ObjInstance {
+        let Value::Obj(obj_idx) = self else {
+            panic!("Value is not an object.");
+        };
+        obj_idx.as_instance(objects)
+    }
+
+    pub(crate) fn as_instance_mut<'a>(
+        &self,
+        objects: &'a mut [Option<ObjSlot>],
+    ) -> &'a mut ObjInstance {
+        let Value::Obj(obj_idx) = self else {
+            panic!("Value is not an object.");
+        };
+        obj_idx.as_instance_mut(objects)
     }
 
     pub(crate) fn display_with<'a>(&self, objects: &'a [Option<ObjSlot>]) -> Cow<'a, str> {

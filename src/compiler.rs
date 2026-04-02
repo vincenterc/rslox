@@ -518,6 +518,21 @@ impl<'a> Parser<'a> {
         self.emit_bytes(OpCode::Call.into(), arg_count);
     }
 
+    fn dot(&mut self, can_assign: bool) {
+        self.consume(
+            TokenType::Identifier,
+            Lexeme::Static("Expect property name after '.'."),
+        );
+        let name = self.identifier_constant(self.previous.lexeme);
+
+        if can_assign && self.match_token(TokenType::Equal) {
+            self.expression();
+            self.emit_bytes(OpCode::SetProperty.into(), name);
+        } else {
+            self.emit_bytes(OpCode::GetProperty.into(), name);
+        }
+    }
+
     fn literal(&mut self, _can_assign: bool) {
         match self.previous.token_type {
             TokenType::False => self.emit_byte(OpCode::False.into()),
@@ -663,8 +678,8 @@ impl<'a> Parser<'a> {
             },
             TokenType::Dot => ParseRule {
                 prefix: None,
-                infix: None,
-                precedence: Precedence::None,
+                infix: Some(Parser::dot),
+                precedence: Precedence::Call,
             },
             TokenType::Minus => ParseRule {
                 prefix: Some(Parser::unary),

@@ -8,6 +8,11 @@ pub(crate) struct ObjIdx(pub(crate) NonZeroUsize);
 
 impl ObjIdx {
     #[inline]
+    pub(crate) fn is_instance(self, objects: &[Option<ObjSlot>]) -> bool {
+        self.as_obj_slot(objects).obj.is_instance()
+    }
+
+    #[inline]
     pub(crate) fn is_string(self, objects: &[Option<ObjSlot>]) -> bool {
         self.as_obj_slot(objects).obj.is_string()
     }
@@ -39,6 +44,16 @@ impl ObjIdx {
     #[inline]
     pub(crate) fn as_function_mut(self, objects: &mut [Option<ObjSlot>]) -> &mut ObjFunction {
         self.as_obj_slot_mut(objects).obj.as_function_mut()
+    }
+
+    #[inline]
+    pub(crate) fn as_instance(self, objects: &[Option<ObjSlot>]) -> &ObjInstance {
+        self.as_obj_slot(objects).obj.as_instance()
+    }
+
+    #[inline]
+    pub(crate) fn as_instance_mut(self, objects: &mut [Option<ObjSlot>]) -> &mut ObjInstance {
+        self.as_obj_slot_mut(objects).obj.as_instance_mut()
     }
 
     #[inline]
@@ -104,6 +119,11 @@ pub(crate) enum Obj {
 
 impl Obj {
     #[inline]
+    fn is_instance(&self) -> bool {
+        matches!(self, Obj::Instance(_))
+    }
+
+    #[inline]
     fn is_string(&self) -> bool {
         matches!(self, Obj::String(_))
     }
@@ -130,6 +150,22 @@ impl Obj {
             panic!("Object is not a function.");
         };
         f
+    }
+
+    #[inline]
+    fn as_instance(&self) -> &ObjInstance {
+        let Obj::Instance(i) = self else {
+            panic!("Object is not an instance.");
+        };
+        i
+    }
+
+    #[inline]
+    fn as_instance_mut(&mut self) -> &mut ObjInstance {
+        let Obj::Instance(i) = self else {
+            panic!("Object is not an instance.");
+        };
+        i
     }
 
     #[inline]
