@@ -93,6 +93,7 @@ impl ObjSlot {
 }
 
 pub(crate) enum Obj {
+    Class(ObjClass),
     Closure(ObjClosure),
     Function(ObjFunction),
     Native(ObjNative),
@@ -154,8 +155,9 @@ impl Obj {
         u
     }
 
-    fn display_with(&self, objects: &[Option<ObjSlot>]) -> Cow<'_, str> {
+    fn display_with<'a>(&self, objects: &'a [Option<ObjSlot>]) -> Cow<'a, str> {
         match self {
+            Obj::Class(c) => Cow::Borrowed(c.name.as_cstring(objects)),
             Obj::Closure(c) => print_function(c.function.as_function(objects), objects),
             Obj::Function(fun) => print_function(fun, objects),
             Obj::Native(_) => Cow::Borrowed("<native fn>"),
@@ -167,11 +169,12 @@ impl Obj {
     #[cfg(feature = "debug_log_gc")]
     pub(crate) fn type_name(&self) -> u8 {
         match self {
-            Obj::Closure(_) => 0,
-            Obj::Function(_) => 1,
-            Obj::Native(_) => 2,
-            Obj::String(_) => 3,
-            Obj::Upvalue(_) => 4,
+            Obj::Class(_) => 0,
+            Obj::Closure(_) => 1,
+            Obj::Function(_) => 2,
+            Obj::Native(_) => 3,
+            Obj::String(_) => 4,
+            Obj::Upvalue(_) => 5,
         }
     }
 }
@@ -268,5 +271,15 @@ impl ObjClosure {
             function,
             upvalues: Vec::new(),
         }
+    }
+}
+
+pub(crate) struct ObjClass {
+    pub(crate) name: ObjIdx,
+}
+
+impl ObjClass {
+    pub(crate) fn new(name: ObjIdx) -> Self {
+        Self { name }
     }
 }

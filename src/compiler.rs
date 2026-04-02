@@ -905,6 +905,24 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn class_declaration(&mut self) {
+        self.consume(TokenType::Identifier, Lexeme::Static("Expect class name."));
+        let name_constant = self.identifier_constant(self.previous.lexeme);
+        self.declare_variable();
+
+        self.emit_bytes(OpCode::Class.into(), name_constant);
+        self.define_variable(name_constant);
+
+        self.consume(
+            TokenType::LeftBrace,
+            Lexeme::Static("Expect '{' before class body."),
+        );
+        self.consume(
+            TokenType::RightBrace,
+            Lexeme::Static("Expect '}' after class body."),
+        );
+    }
+
     fn fun_declaration(&mut self) {
         let global = self.parse_variable(Lexeme::Static("Expect function name."));
         self.mark_initialized();
@@ -1087,7 +1105,9 @@ impl<'a> Parser<'a> {
     }
 
     fn declaration(&mut self) {
-        if self.match_token(TokenType::Fun) {
+        if self.match_token(TokenType::Class) {
+            self.class_declaration();
+        } else if self.match_token(TokenType::Fun) {
             self.fun_declaration();
         } else if self.match_token(TokenType::Var) {
             self.var_declaration();

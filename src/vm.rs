@@ -5,7 +5,8 @@ use crate::{
     compiler::{Compiler, Parser, UINT8_COUNT},
     debug::trace_execution,
     object::{
-        NativeFn, Obj, ObjClosure, ObjIdx, ObjNative, ObjSlot, ObjString, ObjUpvalue, UpvalueState,
+        NativeFn, Obj, ObjClass, ObjClosure, ObjIdx, ObjNative, ObjSlot, ObjString, ObjUpvalue,
+        UpvalueState,
     },
     table::{Entry, Table},
     value::{Value, ValueArray},
@@ -430,6 +431,11 @@ impl VM {
                     self.stack.truncate(frame.slots);
                     self.push(result);
                 }
+                Ok(OpCode::Class) => {
+                    let name_idx = self.read_string();
+                    let class_idx = self.allocate_obj(Obj::Class(ObjClass::new(name_idx)));
+                    self.push(Value::Obj(class_idx));
+                }
                 Err(_) => {
                     todo!()
                 }
@@ -643,6 +649,7 @@ impl VM {
         );
 
         match &obj_idx.as_obj_slot(&self.objects).obj {
+            Obj::Class(c) => self.mark_object(c.name),
             Obj::Closure(c) => {
                 let function_idx = c.function;
                 let u_indices = c.upvalues.clone(); // TODO: Clone to avoid borrow conflicts

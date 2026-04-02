@@ -34,6 +34,7 @@ pub(crate) enum OpCode {
     Closure,
     CloseUpvalue,
     Return,
+    Class,
 }
 
 pub(crate) struct Chunk {
