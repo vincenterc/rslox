@@ -920,22 +920,37 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn method(&mut self) {
+        self.consume(TokenType::Identifier, Lexeme::Static("Expect method name."));
+        let constant = self.identifier_constant(self.previous.lexeme);
+
+        let func_type = FunctionType::Function;
+        self.function(func_type);
+        self.emit_bytes(OpCode::Method.into(), constant);
+    }
+
     fn class_declaration(&mut self) {
         self.consume(TokenType::Identifier, Lexeme::Static("Expect class name."));
+        let class_name = self.previous.lexeme;
         let name_constant = self.identifier_constant(self.previous.lexeme);
         self.declare_variable();
 
         self.emit_bytes(OpCode::Class.into(), name_constant);
         self.define_variable(name_constant);
 
+        self.named_variable(class_name, false);
         self.consume(
             TokenType::LeftBrace,
             Lexeme::Static("Expect '{' before class body."),
         );
+        while !self.check(TokenType::RightBrace) && !self.check(TokenType::Eof) {
+            self.method();
+        }
         self.consume(
             TokenType::RightBrace,
             Lexeme::Static("Expect '}' after class body."),
         );
+        self.emit_byte(OpCode::Pop.into());
     }
 
     fn fun_declaration(&mut self) {

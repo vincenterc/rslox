@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use crate::object::{ObjIdx, ObjInstance, ObjSlot};
+use crate::object::{ObjClass, ObjIdx, ObjInstance, ObjSlot};
 
 #[derive(Clone, Copy)]
 pub(crate) enum Value {
@@ -56,6 +56,13 @@ impl Value {
             panic!("Value is not a number.");
         };
         *n
+    }
+
+    pub(crate) fn as_class_mut<'a>(&self, objects: &'a mut [Option<ObjSlot>]) -> &'a mut ObjClass {
+        let Value::Obj(obj_idx) = self else {
+            panic!("Value is not a class.");
+        };
+        obj_idx.as_class_mut(objects)
     }
 
     pub(crate) fn as_instance<'a>(&self, objects: &'a [Option<ObjSlot>]) -> &'a ObjInstance {

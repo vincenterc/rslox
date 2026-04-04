@@ -123,6 +123,7 @@ fn disassemble_instruction(chunk: &Chunk, mut offset: usize, objects: &[Option<O
         Ok(OpCode::CloseUpvalue) => simple_instruction("OP_CLOSE_UPVALUE", offset),
         Ok(OpCode::Return) => simple_instruction("OP_RETURN", offset),
         Ok(OpCode::Class) => constant_instruction("OP_CLASS", chunk, offset, objects),
+        Ok(OpCode::Method) => constant_instruction("OP_METHOD", chunk, offset, objects),
         Err(_) => {
             println!("Unknown opcode {instruction}");
             offset + 1

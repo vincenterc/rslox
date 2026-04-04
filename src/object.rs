@@ -32,6 +32,16 @@ impl ObjIdx {
     }
 
     #[inline]
+    pub(crate) fn as_class(self, objects: &[Option<ObjSlot>]) -> &ObjClass {
+        self.as_obj_slot(objects).obj.as_class()
+    }
+
+    #[inline]
+    pub(crate) fn as_class_mut(self, objects: &mut [Option<ObjSlot>]) -> &mut ObjClass {
+        self.as_obj_slot_mut(objects).obj.as_class_mut()
+    }
+
+    #[inline]
     pub(crate) fn as_closure(self, objects: &[Option<ObjSlot>]) -> &ObjClosure {
         self.as_obj_slot(objects).obj.as_closure()
     }
@@ -108,6 +118,7 @@ impl ObjSlot {
 }
 
 pub(crate) enum Obj {
+    BoundMethod(ObjBoundMethod),
     Class(ObjClass),
     Closure(ObjClosure),
     Function(ObjFunction),
@@ -126,6 +137,22 @@ impl Obj {
     #[inline]
     fn is_string(&self) -> bool {
         matches!(self, Obj::String(_))
+    }
+
+    #[inline]
+    fn as_class(&self) -> &ObjClass {
+        let Obj::Class(c) = self else {
+            panic!("Object is not a class.");
+        };
+        c
+    }
+
+    #[inline]
+    fn as_class_mut(&mut self) -> &mut ObjClass {
+        let Obj::Class(c) = self else {
+            panic!("Object is not a class.");
+        };
+        c
     }
 
     #[inline]
@@ -194,6 +221,10 @@ impl Obj {
 
     fn display_with<'a>(&self, objects: &'a [Option<ObjSlot>]) -> Cow<'a, str> {
         match self {
+            Obj::BoundMethod(b) => print_function(
+                b.method.as_closure(objects).function.as_function(objects),
+                objects,
+            ),
             Obj::Class(c) => Cow::Borrowed(c.name.as_cstring(objects)),
             Obj::Closure(c) => print_function(c.function.as_function(objects), objects),
             Obj::Function(fun) => print_function(fun, objects),
@@ -207,13 +238,14 @@ impl Obj {
     #[cfg(feature = "debug_log_gc")]
     pub(crate) fn type_name(&self) -> u8 {
         match self {
-            Obj::Class(_) => 0,
-            Obj::Closure(_) => 1,
-            Obj::Function(_) => 2,
-            Obj::Instance(_) => 3,
-            Obj::Native(_) => 4,
-            Obj::String(_) => 5,
-            Obj::Upvalue(_) => 6,
+            Obj::BoundMethod(_) => 0,
+            Obj::Class(_) => 1,
+            Obj::Closure(_) => 2,
+            Obj::Function(_) => 3,
+            Obj::Instance(_) => 4,
+            Obj::Native(_) => 5,
+            Obj::String(_) => 6,
+            Obj::Upvalue(_) => 7,
         }
     }
 }
@@ -315,11 +347,15 @@ impl ObjClosure {
 
 pub(crate) struct ObjClass {
     pub(crate) name: ObjIdx,
+    pub(crate) methods: Table,
 }
 
 impl ObjClass {
     pub(crate) fn new(name: ObjIdx) -> Self {
-        Self { name }
+        Self {
+            name,
+            methods: Table::new(),
+        }
     }
 }
 
@@ -334,5 +370,16 @@ impl ObjInstance {
             class,
             fields: Table::new(),
         }
+    }
+}
+
+pub(crate) struct ObjBoundMethod {
+    pub(crate) receiver: Value,
+    pub(crate) method: ObjIdx, // ObjClosure
+}
+
+impl ObjBoundMethod {
+    pub(crate) fn new(receiver: Value, method: ObjIdx) -> Self {
+        Self { receiver, method }
     }
 }

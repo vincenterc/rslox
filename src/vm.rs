@@ -5,8 +5,8 @@ use crate::{
     compiler::{Compiler, Parser, UINT8_COUNT},
     debug::trace_execution,
     object::{
-        NativeFn, Obj, ObjClass, ObjClosure, ObjIdx, ObjInstance, ObjNative, ObjSlot, ObjString,
-        ObjUpvalue, UpvalueState,
+        NativeFn, Obj, ObjBoundMethod, ObjClass, ObjClosure, ObjIdx, ObjInstance, ObjNative,
+        ObjSlot, ObjString, ObjUpvalue, UpvalueState,
     },
     table::{Entry, Table},
     value::{Value, ValueArray},
@@ -157,6 +157,7 @@ impl VM {
     fn call_value(&mut self, callee: Value, arg_count: usize) -> bool {
         match callee {
             Value::Obj(obj_idx) => match &obj_idx.as_obj_slot(&self.objects).obj {
+                Obj::BoundMethod(b) => self.call(b.method, arg_count),
                 Obj::Class(_) => {
                     let stack_len = self.stack.len();
                     self.stack[stack_len - arg_count - 1] =
@@ -182,6 +183,29 @@ impl VM {
                 self.runtime_error(&format!("Can only call functions and classes."));
                 false
             }
+        }
+    }
+
+    fn bind_method(&mut self, class_idx: ObjIdx, name_idx: ObjIdx) -> bool {
+        let name_hash = name_idx.as_string(&self.objects).hash;
+        let method = class_idx
+            .as_class(&self.objects)
+            .methods
+            .get(name_idx, name_hash);
+        if let Some(Value::Obj(method_idx)) = method {
+            let bound = self.allocate_obj(Obj::BoundMethod(ObjBoundMethod::new(
+                self.peek(0),
+                method_idx,
+            )));
+            self.pop();
+            self.push(Value::Obj(bound));
+            return true;
+        } else {
+            self.runtime_error(&format!(
+                "Undefined property '{}'.",
+                name_idx.as_cstring(&self.objects)
+            ));
+            return false;
         }
     }
 
@@ -227,6 +251,14 @@ impl VM {
                 upvalue.state = UpvalueState::Closed(self.stack[location]);
             }
         }
+    }
+
+    fn define_method(&mut self, name: ObjIdx) {
+        let name_hash = name.as_string(&self.objects).hash;
+        let method = self.peek(0);
+        let class = self.peek(1).as_class_mut(&mut self.objects);
+        class.methods.set(name, method, name_hash);
+        self.pop();
     }
 
     fn is_falsey(value: Value) -> bool {
@@ -330,11 +362,7 @@ impl VM {
                     if let Some(value) = instance.fields.get(name_idx, name_hash) {
                         self.pop();
                         self.push(value);
-                    } else {
-                        self.runtime_error(&format!(
-                            "Undefined property '{}'.",
-                            name_idx.as_cstring(&self.objects)
-                        ));
+                    } else if !self.bind_method(instance.class, name_idx) {
                         return InterpretResult::RuntimeError;
                     }
                 }
@@ -476,6 +504,10 @@ impl VM {
                     let name_idx = self.read_string();
                     let class_idx = self.allocate_obj(Obj::Class(ObjClass::new(name_idx)));
                     self.push(Value::Obj(class_idx));
+                }
+                Ok(OpCode::Method) => {
+                    let name_idx = self.read_string();
+                    self.define_method(name_idx);
                 }
                 Err(_) => {
                     todo!()
@@ -690,7 +722,29 @@ impl VM {
         );
 
         match &obj_idx.as_obj_slot(&self.objects).obj {
-            Obj::Class(c) => self.mark_object(c.name),
+            Obj::BoundMethod(b) => {
+                let receiver = b.receiver;
+                let method_idx = b.method;
+                self.mark_value(receiver);
+                self.mark_object(method_idx);
+            }
+            Obj::Class(c) => {
+                let name_idx = c.name;
+                let kv_pairs_to_mark = c
+                    .methods
+                    .entries
+                    .iter()
+                    .filter_map(|entry| {
+                        if let Entry::Occupied { key, value } = entry {
+                            Some((*key, *value))
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
+                self.mark_object(name_idx);
+                self.mark_table(kv_pairs_to_mark);
+            }
             Obj::Closure(c) => {
                 let function_idx = c.function;
                 let u_indices = c.upvalues.clone(); // TODO: Clone to avoid borrow conflicts
