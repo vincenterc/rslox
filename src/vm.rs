@@ -30,6 +30,7 @@ pub(crate) struct VM {
     pub(crate) stack: Vec<Value>,
     globals: Table,
     pub(crate) strings: Table,
+    pub(crate) init_string: Option<ObjIdx>,
     open_upvalues: Vec<ObjIdx>,
 
     bytes_allocated: usize,
@@ -54,6 +55,7 @@ impl VM {
             stack: Vec::with_capacity(STACK_MAX),
             globals: Table::new(),
             strings: Table::new(),
+            init_string: None,
             open_upvalues: Vec::new(),
             bytes_allocated: 0,
             next_gc: INITIAL_GC,
@@ -162,10 +164,19 @@ impl VM {
                     self.stack[stack_len - arg_count - 1] = b.receiver;
                     self.call(b.method, arg_count)
                 }
-                Obj::Class(_) => {
+                Obj::Class(c) => {
+                    let init_string_idx = self.init_string.expect("Init string should not be None");
+                    let init_string_hash = init_string_idx.as_string(&self.objects).hash;
+                    let initializer = c.methods.get(init_string_idx, init_string_hash);
                     let stack_len = self.stack.len();
                     self.stack[stack_len - arg_count - 1] =
                         Value::Obj(self.allocate_obj(Obj::Instance(ObjInstance::new(obj_idx))));
+                    if let Some(Value::Obj(initializer_idx)) = initializer {
+                        return self.call(initializer_idx, arg_count);
+                    } else if arg_count != 0 {
+                        self.runtime_error(&format!("Expected 0 arguments but got {}.", arg_count));
+                        return false;
+                    }
                     true
                 }
                 Obj::Closure(_) => {
@@ -830,6 +841,9 @@ impl VM {
                 .collect(),
         );
         self.mark_compiler_roots();
+        if let Some(init_string) = self.init_string {
+            self.mark_object(init_string);
+        }
     }
 
     fn trace_references(&mut self) {

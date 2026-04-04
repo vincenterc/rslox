@@ -66,7 +66,8 @@ fn run_file(path: &str, mut vm: VM) {
 fn main() {
     let args: Vec<String> = env::args().collect();
 
-    let vm = VM::new();
+    let mut vm = VM::new();
+    vm.init_string = Some(vm.copy_string("init"));
 
     match args.len() {
         1 => repl(vm),

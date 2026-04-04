@@ -54,6 +54,7 @@ struct Upvalue {
 #[derive(PartialEq)]
 pub(crate) enum FunctionType {
     Function,
+    Initializer,
     Method,
     Script,
 }
@@ -260,7 +261,12 @@ impl<'a> Parser<'a> {
     }
 
     fn emit_return(&mut self) {
-        self.emit_byte(OpCode::Nil.into());
+        if self.current_compiler().function_type == FunctionType::Initializer {
+            self.emit_bytes(OpCode::GetLocal.into(), 0);
+        } else {
+            self.emit_byte(OpCode::Nil.into());
+        }
+
         self.emit_byte(OpCode::Return.into());
     }
 
@@ -953,7 +959,11 @@ impl<'a> Parser<'a> {
         self.consume(TokenType::Identifier, Lexeme::Static("Expect method name."));
         let constant = self.identifier_constant(self.previous.lexeme);
 
-        let func_type = FunctionType::Method;
+        let mut func_type = FunctionType::Method;
+        if self.previous.lexeme.as_str(self.scanner.source) == "init" {
+            func_type = FunctionType::Initializer;
+        }
+
         self.function(func_type);
         self.emit_bytes(OpCode::Method.into(), constant);
     }
@@ -1114,6 +1124,10 @@ impl<'a> Parser<'a> {
         if self.match_token(TokenType::Semicolon) {
             self.emit_return();
         } else {
+            if self.current_compiler().function_type == FunctionType::Initializer {
+                self.error("Can't return a value from an initializer.");
+            }
+
             self.expression();
             self.consume(
                 TokenType::Semicolon,
