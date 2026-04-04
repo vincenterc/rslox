@@ -201,6 +201,41 @@ impl VM {
         }
     }
 
+    fn invoke_from_class(&mut self, class: ObjIdx, name: ObjIdx, arg_count: usize) -> bool {
+        let name_hash = name.as_string(&self.objects).hash;
+        if let Some(Value::Obj(method_idx)) =
+            class.as_class(&self.objects).methods.get(name, name_hash)
+        {
+            return self.call(method_idx, arg_count);
+        } else {
+            self.runtime_error(&format!(
+                "Undefined property '{}'.",
+                name.as_cstring(&self.objects),
+            ));
+            return false;
+        }
+    }
+
+    fn invoke(&mut self, name: ObjIdx, arg_count: usize) -> bool {
+        let receiver = self.peek(arg_count);
+
+        if !receiver.is_instance(&self.objects) {
+            self.runtime_error("Only instances have methods.");
+            return false;
+        }
+
+        let instance = receiver.as_instance(&self.objects);
+
+        let name_hash = name.as_string(&self.objects).hash;
+        if let Some(value) = instance.fields.get(name, name_hash) {
+            let stack_len = self.stack.len();
+            self.stack[stack_len - arg_count - 1] = value;
+            return self.call_value(value, arg_count);
+        }
+
+        return self.invoke_from_class(instance.class, name, arg_count);
+    }
+
     fn bind_method(&mut self, class_idx: ObjIdx, name_idx: ObjIdx) -> bool {
         let name_hash = name_idx.as_string(&self.objects).hash;
         let method = class_idx
@@ -478,6 +513,13 @@ impl VM {
                 Ok(OpCode::Call) => {
                     let arg_count = self.read_byte() as usize;
                     if !self.call_value(self.peek(arg_count), arg_count) {
+                        return InterpretResult::RuntimeError;
+                    }
+                }
+                Ok(OpCode::Invoke) => {
+                    let method = self.read_string();
+                    let arg_count = self.read_byte() as usize;
+                    if !self.invoke(method, arg_count) {
                         return InterpretResult::RuntimeError;
                     }
                 }

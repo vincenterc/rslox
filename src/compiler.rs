@@ -554,6 +554,10 @@ impl<'a> Parser<'a> {
         if can_assign && self.match_token(TokenType::Equal) {
             self.expression();
             self.emit_bytes(OpCode::SetProperty.into(), name);
+        } else if self.match_token(TokenType::LeftParen) {
+            let arg_count = self.argument_list();
+            self.emit_bytes(OpCode::Invoke.into(), name);
+            self.emit_byte(arg_count);
         } else {
             self.emit_bytes(OpCode::GetProperty.into(), name);
         }

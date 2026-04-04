@@ -28,6 +28,24 @@ fn constant_instruction(
     offset + 2
 }
 
+fn invoke_instruction(
+    name: &str,
+    chunk: &Chunk,
+    offset: usize,
+    objects: &[Option<ObjSlot>],
+) -> usize {
+    let constant = chunk.code[offset + 1] as usize;
+    let arg_count = chunk.code[offset + 2];
+    println!(
+        "{:<16} ({} args) {:4} '{}'",
+        name,
+        arg_count,
+        constant,
+        chunk.constants.values[constant].display_with(objects)
+    );
+    offset + 3
+}
+
 fn simple_instruction(name: &str, offset: usize) -> usize {
     println!("{name}");
     offset + 1
@@ -91,6 +109,7 @@ fn disassemble_instruction(chunk: &Chunk, mut offset: usize, objects: &[Option<O
         Ok(OpCode::JumpIfFalse) => jump_instruction("OP_JUMP_IF_FALSE", 1, chunk, offset),
         Ok(OpCode::Loop) => jump_instruction("OP_LOOP", -1, chunk, offset),
         Ok(OpCode::Call) => byte_instruction("OP_CALL", chunk, offset),
+        Ok(OpCode::Invoke) => invoke_instruction("OP_INVOKE", chunk, offset, objects),
         Ok(OpCode::Closure) => {
             offset += 1;
             let constant = chunk.code[offset] as usize;
