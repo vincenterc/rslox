@@ -54,6 +54,7 @@ struct Upvalue {
 #[derive(PartialEq)]
 pub(crate) enum FunctionType {
     Function,
+    Method,
     Script,
 }
 
@@ -71,7 +72,11 @@ impl Compiler {
         let local = Local {
             name: Token {
                 token_type: TokenType::Fun,
-                lexeme: Lexeme::Static(""),
+                lexeme: if function_type != FunctionType::Function {
+                    Lexeme::Static("this")
+                } else {
+                    Lexeme::Static("")
+                },
                 line: 0,
             },
             depth: 0,
@@ -90,6 +95,14 @@ impl Compiler {
     }
 }
 
+struct ClassCompiler {}
+
+impl ClassCompiler {
+    fn new() -> Self {
+        Self {}
+    }
+}
+
 pub(crate) struct Parser<'a> {
     current: Token,
     previous: Token,
@@ -98,6 +111,7 @@ pub(crate) struct Parser<'a> {
 
     scanner: Scanner<'a>,
     pub(crate) vm: &'a mut VM,
+    classes: Vec<ClassCompiler>,
 }
 
 impl<'a> Parser<'a> {
@@ -109,6 +123,7 @@ impl<'a> Parser<'a> {
             panic_mode: false,
             scanner: Scanner::new(source),
             vm,
+            classes: Vec::new(),
         }
     }
 
@@ -120,6 +135,11 @@ impl<'a> Parser<'a> {
     #[inline]
     fn current_compiler_mut(&mut self) -> &mut Compiler {
         self.vm.compilers.last_mut().expect("No compiler.")
+    }
+
+    #[inline]
+    fn current_class(&self) -> Option<&ClassCompiler> {
+        self.classes.last()
     }
 
     #[inline]
@@ -613,6 +633,15 @@ impl<'a> Parser<'a> {
         self.named_variable(self.previous.lexeme, can_assign);
     }
 
+    fn this(&mut self, _can_assign: bool) {
+        if self.current_class().is_none() {
+            self.error("Can't use 'this' outside of a class.");
+            return;
+        }
+
+        self.variable(false);
+    }
+
     fn unary(&mut self, _can_assign: bool) {
         let operator_type = self.previous.token_type;
 
@@ -822,7 +851,7 @@ impl<'a> Parser<'a> {
                 precedence: Precedence::None,
             },
             TokenType::This => ParseRule {
-                prefix: None,
+                prefix: Some(Parser::this),
                 infix: None,
                 precedence: Precedence::None,
             },
@@ -924,7 +953,7 @@ impl<'a> Parser<'a> {
         self.consume(TokenType::Identifier, Lexeme::Static("Expect method name."));
         let constant = self.identifier_constant(self.previous.lexeme);
 
-        let func_type = FunctionType::Function;
+        let func_type = FunctionType::Method;
         self.function(func_type);
         self.emit_bytes(OpCode::Method.into(), constant);
     }
@@ -937,6 +966,8 @@ impl<'a> Parser<'a> {
 
         self.emit_bytes(OpCode::Class.into(), name_constant);
         self.define_variable(name_constant);
+
+        self.classes.push(ClassCompiler::new());
 
         self.named_variable(class_name, false);
         self.consume(
@@ -951,6 +982,8 @@ impl<'a> Parser<'a> {
             Lexeme::Static("Expect '}' after class body."),
         );
         self.emit_byte(OpCode::Pop.into());
+
+        self.classes.pop();
     }
 
     fn fun_declaration(&mut self) {

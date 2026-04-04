@@ -157,7 +157,11 @@ impl VM {
     fn call_value(&mut self, callee: Value, arg_count: usize) -> bool {
         match callee {
             Value::Obj(obj_idx) => match &obj_idx.as_obj_slot(&self.objects).obj {
-                Obj::BoundMethod(b) => self.call(b.method, arg_count),
+                Obj::BoundMethod(b) => {
+                    let stack_len = self.stack.len();
+                    self.stack[stack_len - arg_count - 1] = b.receiver;
+                    self.call(b.method, arg_count)
+                }
                 Obj::Class(_) => {
                     let stack_len = self.stack.len();
                     self.stack[stack_len - arg_count - 1] =
