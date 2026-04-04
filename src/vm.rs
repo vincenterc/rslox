@@ -106,7 +106,7 @@ impl VM {
         }
 
         if self.frames.len() == FRAMES_MAX {
-            self.runtime_error(&format!("Stack overflow."));
+            self.runtime_error("Stack overflow.");
             return false;
         }
 
@@ -140,12 +140,12 @@ impl VM {
                     true
                 }
                 _ => {
-                    self.runtime_error(&format!("Can only call functions and classes."));
+                    self.runtime_error("Can only call functions and classes.");
                     false
                 }
             },
             _ => {
-                self.runtime_error(&format!("Can only call functions and classes."));
+                self.runtime_error("Can only call functions and classes.");
                 false
             }
         }
@@ -297,9 +297,7 @@ impl VM {
                         let a = self.pop().as_number();
                         self.push(Value::Number(a + b));
                     } else {
-                        self.runtime_error(&format!(
-                            "Operands must be two numbers or two strings."
-                        ));
+                        self.runtime_error("Operands must be two numbers or two strings.");
                         return InterpretResult::RuntimeError;
                     }
                 }
@@ -324,7 +322,7 @@ impl VM {
                 }
                 Ok(OpCode::Negate) => {
                     if !self.peek(0).is_number() {
-                        self.runtime_error(&format!("Operand must be a number."));
+                        self.runtime_error("Operand must be a number.");
                         return InterpretResult::RuntimeError;
                     }
                     let value = self.pop().as_number();
@@ -445,7 +443,7 @@ impl VM {
         F: Fn(f64, f64) -> Value,
     {
         if !self.peek(0).is_number() || !self.peek(1).is_number() {
-            self.runtime_error(&format!("Operands must be numbers."));
+            self.runtime_error("Operands must be numbers.");
             return false;
         }
         let b = self.pop().as_number();
