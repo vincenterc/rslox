@@ -1,6 +1,9 @@
-use crate::{object::ObjIdx, value::Value};
+use crate::{
+    object::{ObjIdx},
+    value::Value,
+};
 
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 pub(crate) struct Key {
     pub(crate) idx: ObjIdx,
     pub(crate) hash: u32,
@@ -119,11 +122,9 @@ impl Table {
         }
     }
 
-    fn _add_all(&mut self, from: &Table) {
-        from.entries.iter().for_each(|entry| {
-            if let Entry::Occupied { key, value } = entry {
-                self.set(key.idx, *value, key.hash);
-            }
+    pub(crate) fn add_all(&mut self, from: Vec<(Key, Value)>) {
+        from.into_iter().for_each(|(key, value)| {
+            self.set(key.idx, value, key.hash);
         });
     }
 }

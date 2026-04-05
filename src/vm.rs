@@ -560,6 +560,27 @@ impl VM {
                     let class_idx = self.allocate_obj(Obj::Class(ObjClass::new(name_idx)));
                     self.push(Value::Obj(class_idx));
                 }
+                Ok(OpCode::Inherit) => {
+                    let superclass = self.peek(1);
+                    if !superclass.is_class(&self.objects) {
+                        self.runtime_error("Superclass must be a class.");
+                        return InterpretResult::RuntimeError;
+                    }
+
+                    let kv_pairs_to_add = superclass
+                        .as_class(&self.objects)
+                        .methods
+                        .entries
+                        .iter()
+                        .filter_map(|entry| match entry {
+                            Entry::Occupied { key, value } => Some((*key, *value)),
+                            _ => None,
+                        })
+                        .collect();
+                    let subclass = self.peek(0).as_class_mut(&mut self.objects);
+                    subclass.methods.add_all(kv_pairs_to_add);
+                    self.pop();
+                }
                 Ok(OpCode::Method) => {
                     let name_idx = self.read_string();
                     self.define_method(name_idx);

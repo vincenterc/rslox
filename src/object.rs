@@ -8,6 +8,11 @@ pub(crate) struct ObjIdx(pub(crate) NonZeroUsize);
 
 impl ObjIdx {
     #[inline]
+    pub(crate) fn is_class(self, objects: &[Option<ObjSlot>]) -> bool {
+        self.as_obj_slot(objects).obj.is_class()
+    }
+
+    #[inline]
     pub(crate) fn is_instance(self, objects: &[Option<ObjSlot>]) -> bool {
         self.as_obj_slot(objects).obj.is_instance()
     }
@@ -129,6 +134,11 @@ pub(crate) enum Obj {
 }
 
 impl Obj {
+    #[inline]
+    fn is_class(&self) -> bool {
+        matches!(self, Obj::Class(_))
+    }
+
     #[inline]
     fn is_instance(&self) -> bool {
         matches!(self, Obj::Instance(_))

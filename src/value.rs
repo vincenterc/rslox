@@ -23,6 +23,14 @@ impl Value {
         matches!(self, Value::Number(_))
     }
 
+    #[inline]
+    pub(crate) fn is_class(&self, objects: &[Option<ObjSlot>]) -> bool {
+        match self {
+            Value::Obj(obj_idx) => obj_idx.is_class(objects),
+            _ => false,
+        }
+    }
+
     pub(crate) fn is_instance(&self, objects: &[Option<ObjSlot>]) -> bool {
         match self {
             Value::Obj(obj_idx) => obj_idx.is_instance(objects),
@@ -56,6 +64,14 @@ impl Value {
             panic!("Value is not a number.");
         };
         *n
+    }
+
+    #[inline]
+    pub(crate) fn as_class<'a>(&self, objects: &'a [Option<ObjSlot>]) -> &'a ObjClass {
+        let Value::Obj(obj_idx) = self else {
+            panic!("Value is not a class.");
+        };
+        obj_idx.as_class(objects)
     }
 
     pub(crate) fn as_class_mut<'a>(&self, objects: &'a mut [Option<ObjSlot>]) -> &'a mut ObjClass {

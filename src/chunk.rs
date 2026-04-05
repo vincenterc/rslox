@@ -38,6 +38,7 @@ pub(crate) enum OpCode {
     CloseUpvalue,
     Return,
     Class,
+    Inherit,
     Method,
 }
 

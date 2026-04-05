@@ -983,6 +983,24 @@ impl<'a> Parser<'a> {
 
         self.classes.push(ClassCompiler::new());
 
+        if self.match_token(TokenType::Less) {
+            self.consume(
+                TokenType::Identifier,
+                Lexeme::Static("Expect superclass name."),
+            );
+            self.variable(false);
+
+            if Self::identifiers_equal(
+                class_name.as_str(self.scanner.source),
+                self.previous.lexeme.as_str(self.scanner.source),
+            ) {
+                self.error("A class can't inherit from itself.");
+            }
+
+            self.named_variable(class_name, false);
+            self.emit_byte(OpCode::Inherit.into());
+        }
+
         self.named_variable(class_name, false);
         self.consume(
             TokenType::LeftBrace,
