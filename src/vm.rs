@@ -431,6 +431,13 @@ impl VM {
                     self.pop();
                     self.push(value);
                 }
+                Ok(OpCode::GetSuper) => {
+                    let name = self.read_string();
+                    let superclass = self.pop().as_obj_idx();
+                    if !self.bind_method(superclass, name) {
+                        return InterpretResult::RuntimeError;
+                    }
+                }
                 Ok(OpCode::Equal) => {
                     let b = self.pop();
                     let a = self.pop();
@@ -518,6 +525,14 @@ impl VM {
                     let method = self.read_string();
                     let arg_count = self.read_byte() as usize;
                     if !self.invoke(method, arg_count) {
+                        return InterpretResult::RuntimeError;
+                    }
+                }
+                Ok(OpCode::SuperInvoke) => {
+                    let method = self.read_string();
+                    let arg_count = self.read_byte() as usize;
+                    let superclass = self.pop().as_obj_idx();
+                    if !self.invoke_from_class(superclass, method, arg_count) {
                         return InterpretResult::RuntimeError;
                     }
                 }

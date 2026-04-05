@@ -95,6 +95,7 @@ fn disassemble_instruction(chunk: &Chunk, mut offset: usize, objects: &[Option<O
         Ok(OpCode::SetUpvalue) => byte_instruction("OP_SET_UPVALUE", chunk, offset),
         Ok(OpCode::GetProperty) => constant_instruction("OP_GET_PROPERTY", chunk, offset, objects),
         Ok(OpCode::SetProperty) => constant_instruction("OP_SET_PROPERTY", chunk, offset, objects),
+        Ok(OpCode::GetSuper) => constant_instruction("OP_GET_SUPER", chunk, offset, objects),
         Ok(OpCode::Equal) => simple_instruction("OP_EQUAL", offset),
         Ok(OpCode::Greater) => simple_instruction("OP_GREATER", offset),
         Ok(OpCode::Less) => simple_instruction("OP_LESS", offset),
@@ -110,6 +111,7 @@ fn disassemble_instruction(chunk: &Chunk, mut offset: usize, objects: &[Option<O
         Ok(OpCode::Loop) => jump_instruction("OP_LOOP", -1, chunk, offset),
         Ok(OpCode::Call) => byte_instruction("OP_CALL", chunk, offset),
         Ok(OpCode::Invoke) => invoke_instruction("OP_INVOKE", chunk, offset, objects),
+        Ok(OpCode::SuperInvoke) => invoke_instruction("OP_SUPER_INVOKE", chunk, offset, objects),
         Ok(OpCode::Closure) => {
             offset += 1;
             let constant = chunk.code[offset] as usize;

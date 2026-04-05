@@ -45,6 +45,8 @@ pub(crate) enum TokenType {
 
     Error,
     Eof,
+
+    Synthesis,
 }
 
 #[derive(Clone, Copy)]

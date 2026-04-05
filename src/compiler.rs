@@ -96,11 +96,15 @@ impl Compiler {
     }
 }
 
-struct ClassCompiler {}
+struct ClassCompiler {
+    has_superclass: bool,
+}
 
 impl ClassCompiler {
     fn new() -> Self {
-        Self {}
+        Self {
+            has_superclass: false,
+        }
     }
 }
 
@@ -141,6 +145,11 @@ impl<'a> Parser<'a> {
     #[inline]
     fn current_class(&self) -> Option<&ClassCompiler> {
         self.classes.last()
+    }
+
+    #[inline]
+    fn current_class_mut(&mut self) -> Option<&mut ClassCompiler> {
+        self.classes.last_mut()
     }
 
     #[inline]
@@ -643,6 +652,40 @@ impl<'a> Parser<'a> {
         self.named_variable(self.previous.lexeme, can_assign);
     }
 
+    fn synthetic_token(text: &'static str) -> Token {
+        Token {
+            token_type: TokenType::Synthesis,
+            lexeme: Lexeme::Static(text),
+            line: 0,
+        }
+    }
+
+    fn super_(&mut self, _can_assign: bool) {
+        if self.current_class().is_none() {
+            self.error("Can't use 'super' outside of a class.");
+        } else if !self.current_class().unwrap().has_superclass {
+            self.error("Can't use 'super' in a class with no superclass.");
+        }
+
+        self.consume(TokenType::Dot, Lexeme::Static("Expect '.' after 'super'."));
+        self.consume(
+            TokenType::Identifier,
+            Lexeme::Static("Expect superclass method name."),
+        );
+        let name = self.identifier_constant(self.previous.lexeme);
+
+        self.named_variable(Self::synthetic_token("this").lexeme, false);
+        if self.match_token(TokenType::LeftParen) {
+            let arg_count = self.argument_list();
+            self.named_variable(Self::synthetic_token("super").lexeme, false);
+            self.emit_bytes(OpCode::SuperInvoke.into(), name);
+            self.emit_byte(arg_count);
+        } else {
+            self.named_variable(Self::synthetic_token("super").lexeme, false);
+            self.emit_bytes(OpCode::GetSuper.into(), name);
+        }
+    }
+
     fn this(&mut self, _can_assign: bool) {
         if self.current_class().is_none() {
             self.error("Can't use 'this' outside of a class.");
@@ -856,7 +899,7 @@ impl<'a> Parser<'a> {
                 precedence: Precedence::None,
             },
             TokenType::Super => ParseRule {
-                prefix: None,
+                prefix: Some(Parser::super_),
                 infix: None,
                 precedence: Precedence::None,
             },
@@ -886,6 +929,11 @@ impl<'a> Parser<'a> {
                 precedence: Precedence::None,
             },
             TokenType::Eof => ParseRule {
+                prefix: None,
+                infix: None,
+                precedence: Precedence::None,
+            },
+            TokenType::Synthesis => ParseRule {
                 prefix: None,
                 infix: None,
                 precedence: Precedence::None,
@@ -997,8 +1045,13 @@ impl<'a> Parser<'a> {
                 self.error("A class can't inherit from itself.");
             }
 
+            self.begin_scope();
+            self.add_local(Self::synthetic_token("super"));
+            self.define_variable(0);
+
             self.named_variable(class_name, false);
             self.emit_byte(OpCode::Inherit.into());
+            self.current_class_mut().unwrap().has_superclass = true;
         }
 
         self.named_variable(class_name, false);
@@ -1014,6 +1067,10 @@ impl<'a> Parser<'a> {
             Lexeme::Static("Expect '}' after class body."),
         );
         self.emit_byte(OpCode::Pop.into());
+
+        if self.current_class().unwrap().has_superclass {
+            self.end_scope();
+        }
 
         self.classes.pop();
     }
