@@ -688,10 +688,8 @@ impl VM {
                 Entry::Empty => return None,
                 Entry::Tombstone => {}
                 Entry::Occupied { key, .. } => {
-                    if key.as_string(&self.objects).hash == hash
-                        && key.as_cstring(&self.objects) == chars
-                    {
-                        return Some(*key);
+                    if key.hash == hash && key.idx.as_cstring(&self.objects) == chars {
+                        return Some(key.idx);
                     }
                 }
             }
@@ -791,7 +789,7 @@ impl VM {
                     .iter()
                     .filter_map(|entry| {
                         if let Entry::Occupied { key, value } = entry {
-                            Some((*key, *value))
+                            Some((key.idx, *value))
                         } else {
                             None
                         }
@@ -823,7 +821,7 @@ impl VM {
                     .iter()
                     .filter_map(|entry| {
                         if let Entry::Occupied { key, value } = entry {
-                            Some((*key, *value))
+                            Some((key.idx, *value))
                         } else {
                             None
                         }
@@ -873,7 +871,7 @@ impl VM {
                 .iter()
                 .filter_map(|entry| {
                     if let Entry::Occupied { key, value } = entry {
-                        Some((*key, *value))
+                        Some((key.idx, *value))
                     } else {
                         None
                     }
@@ -895,10 +893,9 @@ impl VM {
     fn table_remove_white(&mut self) {
         for i in 0..self.strings.entries.len() {
             if let Entry::Occupied { key, .. } = &self.strings.entries[i] {
-                let obj_slot = key.as_obj_slot(&self.objects);
-                let string = key.as_string(&self.objects);
+                let obj_slot = key.idx.as_obj_slot(&self.objects);
                 if !obj_slot.is_marked {
-                    self.strings.delete(*key, string.hash);
+                    self.strings.delete(key.idx, key.hash);
                 }
             }
         }

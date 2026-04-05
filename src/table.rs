@@ -1,13 +1,16 @@
-use crate::{
-    object::{ObjIdx, ObjSlot},
-    value::Value,
-};
+use crate::{object::ObjIdx, value::Value};
+
+#[derive(Clone)]
+pub(crate) struct Key {
+    pub(crate) idx: ObjIdx,
+    pub(crate) hash: u32,
+}
 
 #[derive(Clone)]
 pub(crate) enum Entry {
     Empty,
     Tombstone,
-    Occupied { key: ObjIdx, value: Value },
+    Occupied { key: Key, value: Value },
 }
 
 pub(crate) struct Table {
@@ -38,7 +41,7 @@ impl Table {
                     }
                 }
                 Entry::Occupied { key: k, .. } => {
-                    if *k == key {
+                    if k.idx == key {
                         return index;
                     }
                 }
@@ -60,7 +63,7 @@ impl Table {
         }
     }
 
-    fn adjust_capacity(&mut self, capacity: usize, hash: u32) {
+    fn adjust_capacity(&mut self, capacity: usize) {
         let mut entries = vec![Entry::Empty; capacity];
         self.count = 0;
 
@@ -68,7 +71,7 @@ impl Table {
             .into_iter()
             .for_each(|entry| {
                 if let Entry::Occupied { key, value } = entry {
-                    let dest = Self::find_entry(&entries, key, hash);
+                    let dest = Self::find_entry(&entries, key.idx, key.hash);
                     entries[dest] = Entry::Occupied { key, value };
                     self.count += 1;
                 }
@@ -84,7 +87,7 @@ impl Table {
             } else {
                 self.entries.len() * 2
             };
-            self.adjust_capacity(capacity, hash);
+            self.adjust_capacity(capacity);
         }
 
         let index = Self::find_entry(&self.entries, key, hash);
@@ -94,7 +97,10 @@ impl Table {
             self.count = self.count + 1;
         }
 
-        *entry = Entry::Occupied { key, value };
+        *entry = Entry::Occupied {
+            key: Key { idx: key, hash },
+            value,
+        };
         is_new_key
     }
 
@@ -113,10 +119,10 @@ impl Table {
         }
     }
 
-    fn _add_all(&mut self, from: &Table, objects: &[Option<ObjSlot>]) {
+    fn _add_all(&mut self, from: &Table) {
         from.entries.iter().for_each(|entry| {
             if let Entry::Occupied { key, value } = entry {
-                self.set(*key, *value, key.as_string(objects).hash);
+                self.set(key.idx, *value, key.hash);
             }
         });
     }
