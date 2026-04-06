@@ -1,7 +1,4 @@
-use crate::{
-    object::{ObjIdx},
-    value::Value,
-};
+use crate::{object::ObjIdx, value::Value};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Key {
@@ -32,7 +29,7 @@ impl Table {
     }
 
     fn find_entry(entries: &[Entry], key: ObjIdx, hash: u32) -> usize {
-        let mut index = (hash as usize) % entries.len();
+        let mut index = (hash as usize) & (entries.len() - 1);
         let mut tombstone: Option<usize> = None;
 
         loop {
@@ -50,7 +47,7 @@ impl Table {
                 }
             }
 
-            index = (index + 1) % entries.len();
+            index = (index + 1) & (entries.len() - 1);
         }
     }
 

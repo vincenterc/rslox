@@ -718,7 +718,7 @@ impl VM {
             return None;
         }
 
-        let mut index = (hash as usize) % self.strings.entries.len();
+        let mut index = (hash as usize) & (self.strings.entries.len() - 1);
         loop {
             match &self.strings.entries[index] {
                 Entry::Empty => return None,
@@ -730,7 +730,7 @@ impl VM {
                 }
             }
 
-            index = (index + 1) % self.strings.entries.len();
+            index = (index + 1) & (self.strings.entries.len() - 1);
         }
     }
 
